@@ -39,6 +39,11 @@ jobs:
           AGENTMAIL_API_KEY:    ${{ secrets.AGENTMAIL_API_KEY }}
           MAIL_WEBHOOK_URL: ${{ secrets.MAIL_WEBHOOK_URL }}  # alerts as adops@ (agentmail = fallback)
           AGENTMAIL_INBOX_ID:   ${{ secrets.AGENTMAIL_INBOX_ID }}
+          # Microsoft 365 shared mailbox (reporting@newsweek.com). Empty = keep agentmail.
+          GRAPH_MAILBOX: ${{ secrets.GRAPH_MAILBOX }}
+          GRAPH_TENANT_ID: ${{ secrets.GRAPH_TENANT_ID }}
+          GRAPH_CLIENT_ID: ${{ secrets.GRAPH_CLIENT_ID }}
+          GRAPH_CLIENT_SECRET: ${{ secrets.GRAPH_CLIENT_SECRET }}
           REFRESH_ALERT_TO:     ${{ vars.REFRESH_ALERT_TO }}
 
   gam:
@@ -59,6 +64,11 @@ jobs:
           AGENTMAIL_API_KEY:        ${{ secrets.AGENTMAIL_API_KEY }}
           MAIL_WEBHOOK_URL: ${{ secrets.MAIL_WEBHOOK_URL }}  # alerts as adops@ (agentmail = fallback)
           AGENTMAIL_INBOX_ID:       ${{ secrets.AGENTMAIL_INBOX_ID }}
+          # Microsoft 365 shared mailbox (reporting@newsweek.com). Empty = keep agentmail.
+          GRAPH_MAILBOX: ${{ secrets.GRAPH_MAILBOX }}
+          GRAPH_TENANT_ID: ${{ secrets.GRAPH_TENANT_ID }}
+          GRAPH_CLIENT_ID: ${{ secrets.GRAPH_CLIENT_ID }}
+          GRAPH_CLIENT_SECRET: ${{ secrets.GRAPH_CLIENT_SECRET }}
           REFRESH_ALERT_TO:         ${{ vars.REFRESH_ALERT_TO }}
 
   gam-lica:
@@ -78,6 +88,11 @@ jobs:
           AGENTMAIL_API_KEY:        ${{ secrets.AGENTMAIL_API_KEY }}
           MAIL_WEBHOOK_URL: ${{ secrets.MAIL_WEBHOOK_URL }}  # alerts as adops@ (agentmail = fallback)
           AGENTMAIL_INBOX_ID:       ${{ secrets.AGENTMAIL_INBOX_ID }}
+          # Microsoft 365 shared mailbox (reporting@newsweek.com). Empty = keep agentmail.
+          GRAPH_MAILBOX: ${{ secrets.GRAPH_MAILBOX }}
+          GRAPH_TENANT_ID: ${{ secrets.GRAPH_TENANT_ID }}
+          GRAPH_CLIENT_ID: ${{ secrets.GRAPH_CLIENT_ID }}
+          GRAPH_CLIENT_SECRET: ${{ secrets.GRAPH_CLIENT_SECRET }}
           REFRESH_ALERT_TO:         ${{ vars.REFRESH_ALERT_TO }}
 
   pubmatic:
@@ -102,6 +117,11 @@ jobs:
           AGENTMAIL_API_KEY:      ${{ secrets.AGENTMAIL_API_KEY }}
           MAIL_WEBHOOK_URL: ${{ secrets.MAIL_WEBHOOK_URL }}  # alerts as adops@ (agentmail = fallback)
           AGENTMAIL_INBOX_ID:     ${{ secrets.AGENTMAIL_INBOX_ID }}
+          # Microsoft 365 shared mailbox (reporting@newsweek.com). Empty = keep agentmail.
+          GRAPH_MAILBOX: ${{ secrets.GRAPH_MAILBOX }}
+          GRAPH_TENANT_ID: ${{ secrets.GRAPH_TENANT_ID }}
+          GRAPH_CLIENT_ID: ${{ secrets.GRAPH_CLIENT_ID }}
+          GRAPH_CLIENT_SECRET: ${{ secrets.GRAPH_CLIENT_SECRET }}
           REFRESH_ALERT_TO:       ${{ vars.REFRESH_ALERT_TO }}
 
   dv:
@@ -119,6 +139,11 @@ jobs:
           AGENTMAIL_API_KEY:  ${{ secrets.AGENTMAIL_API_KEY }}
           MAIL_WEBHOOK_URL: ${{ secrets.MAIL_WEBHOOK_URL }}  # alerts as adops@ (agentmail = fallback)
           AGENTMAIL_INBOX_ID: ${{ secrets.AGENTMAIL_INBOX_ID }}
+          # Microsoft 365 shared mailbox (reporting@newsweek.com). Empty = keep agentmail.
+          GRAPH_MAILBOX: ${{ secrets.GRAPH_MAILBOX }}
+          GRAPH_TENANT_ID: ${{ secrets.GRAPH_TENANT_ID }}
+          GRAPH_CLIENT_ID: ${{ secrets.GRAPH_CLIENT_ID }}
+          GRAPH_CLIENT_SECRET: ${{ secrets.GRAPH_CLIENT_SECRET }}
           REFRESH_ALERT_TO:   ${{ vars.REFRESH_ALERT_TO }}
 
   opensincera:
@@ -137,6 +162,11 @@ jobs:
           AGENTMAIL_API_KEY: ${{ secrets.AGENTMAIL_API_KEY }}
           MAIL_WEBHOOK_URL: ${{ secrets.MAIL_WEBHOOK_URL }}  # alerts as adops@ (agentmail = fallback)
           AGENTMAIL_INBOX_ID: ${{ secrets.AGENTMAIL_INBOX_ID }}
+          # Microsoft 365 shared mailbox (reporting@newsweek.com). Empty = keep agentmail.
+          GRAPH_MAILBOX: ${{ secrets.GRAPH_MAILBOX }}
+          GRAPH_TENANT_ID: ${{ secrets.GRAPH_TENANT_ID }}
+          GRAPH_CLIENT_ID: ${{ secrets.GRAPH_CLIENT_ID }}
+          GRAPH_CLIENT_SECRET: ${{ secrets.GRAPH_CLIENT_SECRET }}
           REFRESH_ALERT_TO:  ${{ vars.REFRESH_ALERT_TO }}
 
   ttd:
@@ -155,6 +185,11 @@ jobs:
           AGENTMAIL_API_KEY:  ${{ secrets.AGENTMAIL_API_KEY }}
           MAIL_WEBHOOK_URL: ${{ secrets.MAIL_WEBHOOK_URL }}  # alerts as adops@ (agentmail = fallback)
           AGENTMAIL_INBOX_ID: ${{ secrets.AGENTMAIL_INBOX_ID }}
+          # Microsoft 365 shared mailbox (reporting@newsweek.com). Empty = keep agentmail.
+          GRAPH_MAILBOX: ${{ secrets.GRAPH_MAILBOX }}
+          GRAPH_TENANT_ID: ${{ secrets.GRAPH_TENANT_ID }}
+          GRAPH_CLIENT_ID: ${{ secrets.GRAPH_CLIENT_ID }}
+          GRAPH_CLIENT_SECRET: ${{ secrets.GRAPH_CLIENT_SECRET }}
           REFRESH_ALERT_TO:   ${{ vars.REFRESH_ALERT_TO }}
 
   post-sweep:
@@ -174,4 +209,9 @@ jobs:
           AGENTMAIL_API_KEY:  ${{ secrets.AGENTMAIL_API_KEY }}
           MAIL_WEBHOOK_URL: ${{ secrets.MAIL_WEBHOOK_URL }}  # alerts as adops@ (agentmail = fallback)
           AGENTMAIL_INBOX_ID: ${{ secrets.AGENTMAIL_INBOX_ID }}
+          # Microsoft 365 shared mailbox (reporting@newsweek.com). Empty = keep agentmail.
+          GRAPH_MAILBOX: ${{ secrets.GRAPH_MAILBOX }}
+          GRAPH_TENANT_ID: ${{ secrets.GRAPH_TENANT_ID }}
+          GRAPH_CLIENT_ID: ${{ secrets.GRAPH_CLIENT_ID }}
+          GRAPH_CLIENT_SECRET: ${{ secrets.GRAPH_CLIENT_SECRET }}
           REFRESH_ALERT_TO:   ${{ vars.REFRESH_ALERT_TO }}

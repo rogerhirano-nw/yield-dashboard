@@ -641,25 +641,30 @@ def pull_ttd(
 
     `primary_conv_col` is forwarded to `parse_ttd_csv` — see its docstring.
     """
-    messages = list_ttd_messages(api_key, inbox_id, subject_needle=subject_needle)
-    # A thread pinned by id (TTD_THREAD_ID) is fetched directly: on 2026-11-12
-    # a hand-sent report showed in the console's "All" view but in no listing
-    # the API returned, so the only way to reach it was by its thread id.
-    pinned = os.environ.get("TTD_THREAD_ID", "").strip()
-    if pinned:
-        try:
-            th = _api_get(f"/inboxes/{inbox_id}/threads/{urllib.parse.quote(pinned, safe='')}",
-                          api_key=api_key)
-            tmsgs = _messages_from(th)
-            for tm in tmsgs:
-                tm.setdefault("thread_id", pinned)
-            logger.info("agentmail: pinned thread %s has %d message(s), attachments=%r",
-                        pinned, len(tmsgs),
-                        [a.get("filename") for tm in tmsgs for a in (tm.get("attachments") or [])])
-            # Put the pinned thread's messages first, newest first.
-            messages = sorted(tmsgs, key=_msg_ts, reverse=True) + list(messages or [])
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("agentmail: pinned thread %s fetch failed: %s", pinned, exc)
+    import graph_mail
+    use_graph = graph_mail.enabled()  # reporting@newsweek.com instead of agentmail
+    if use_graph:
+        messages = graph_mail.list_messages(subject_needle, limit=100)
+    else:
+        messages = list_ttd_messages(api_key, inbox_id, subject_needle=subject_needle)
+        # A thread pinned by id (TTD_THREAD_ID) is fetched directly: on 2026-11-12
+        # a hand-sent report showed in the console's "All" view but in no listing
+        # the API returned, so the only way to reach it was by its thread id.
+        pinned = os.environ.get("TTD_THREAD_ID", "").strip()
+        if pinned:
+            try:
+                th = _api_get(f"/inboxes/{inbox_id}/threads/{urllib.parse.quote(pinned, safe='')}",
+                              api_key=api_key)
+                tmsgs = _messages_from(th)
+                for tm in tmsgs:
+                    tm.setdefault("thread_id", pinned)
+                logger.info("agentmail: pinned thread %s has %d message(s), attachments=%r",
+                            pinned, len(tmsgs),
+                            [a.get("filename") for tm in tmsgs for a in (tm.get("attachments") or [])])
+                # Put the pinned thread's messages first, newest first.
+                messages = sorted(tmsgs, key=_msg_ts, reverse=True) + list(messages or [])
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("agentmail: pinned thread %s fetch failed: %s", pinned, exc)
     if not messages:
         return pd.DataFrame(), {}
 
@@ -686,16 +691,18 @@ def pull_ttd(
 
         # Fetch full message to get the body (list response may be truncated)
         try:
-            detail = get_message_detail(api_key, inbox_id, msg_id)
+            if use_graph:
+                body = graph_mail.message_text(msg_id)
+            else:
+                detail = get_message_detail(api_key, inbox_id, msg_id)
+                body = detail.get("text") or detail.get("body") or ""
+                if not body:
+                    # Fall back to HTML body, strip tags
+                    html = detail.get("html") or ""
+                    body = re.sub(r"<[^>]+>", " ", html)
         except Exception as exc:
             logger.warning("Could not fetch TTD message detail %s: %s", msg_id, exc)
             continue
-
-        body = detail.get("text") or detail.get("body") or ""
-        if not body:
-            # Fall back to HTML body, strip tags
-            html = detail.get("html") or ""
-            body = re.sub(r"<[^>]+>", " ", html)
 
         url = extract_ttd_download_url(body)
         if not url:
