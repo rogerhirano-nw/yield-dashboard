@@ -2,9 +2,9 @@
 #
 # Target: https://adops-next.azurewebsites.net (same Entra login as adops),
 # web app `adops-next` on plan `nw-adops-yield-plan`. The React app is built
-# here (Node) and shipped inside the zip as next/web/dist; App Service's Oryx
-# pip-installs requirements.txt and starts
-#   python -m uvicorn next.api.main:app --host 0.0.0.0 --port 8000
+# here (Node) and shipped inside the zip as next/web/dist, with the Python
+# packages pre-installed in pydeps/ (no build on the server). Startup command:
+#   PYTHONPATH=/home/site/wwwroot/pydeps python -m uvicorn next.api.main:app --host 0.0.0.0 --port 8000 --workers 1
 # Auth: publish profile in secret AZURE_NEXT_PUBLISH_PROFILE (this app only).
 # Runbook: docs/next_app.md
 name: Deploy next dashboard to Azure
@@ -35,10 +35,17 @@ jobs:
       - name: Build the React app
         working-directory: next/web
         run: npm ci && npm run build
-      - name: Package source + built web app
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12", cache: pip }
+      - name: Install Python packages into pydeps/ (shipped ready to run)
+        # Built here instead of by Oryx on the server (SCM_DO_BUILD_DURING_DEPLOYMENT
+        # = false): the B2's shared cores took up to 25 min to pip install, and
+        # the startup command puts pydeps/ on PYTHONPATH.
+        run: pip install --no-compile --target pydeps -r requirements.txt
+      - name: Package source + built web app + pydeps
         run: |
           git archive --format=zip -o app.zip HEAD
-          zip -qr app.zip next/web/dist
+          zip -qr app.zip next/web/dist pydeps
           ls -lh app.zip
       - name: Deploy to App Service
         uses: azure/webapps-deploy@v3

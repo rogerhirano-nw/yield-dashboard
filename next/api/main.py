@@ -31,7 +31,15 @@ def _boot() -> None:
 
 @app.get("/api/health")
 def health():
+    """Public (excluded from the Entra login) for the App Service health check:
+    503 until data is loaded, or when the background poll of Postgres has not
+    succeeded for 10 minutes (DB unreachable, loop dead). Reveals no data."""
     s = store()
+    stale = s.last_check is None or time.time() - s.last_check > 600
+    if not s.frames or stale:
+        return JSONResponse({"ok": False, "tables": len(s.frames),
+                             "last_check_age_s": round(time.time() - s.last_check) if s.last_check else None},
+                            status_code=503)
     return {"ok": True, "version": s.version, "tables": len(s.frames), "warm_seconds": s.warm_seconds,
             "loaded_at": s.loaded_at, "age_s": round(time.time() - s.loaded_at) if s.loaded_at else None}
 
