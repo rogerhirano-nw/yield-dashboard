@@ -29,19 +29,28 @@ def _boot() -> None:
     store()  # starts the background loader
 
 
+_STARTED = time.time()
+_STARTUP_GRACE_S = 900  # first load + warm; Azure also probes this path at container start
+
+
 @app.get("/api/health")
 def health():
-    """Public (excluded from the Entra login) for the App Service health check:
-    503 until data is loaded, or when the background poll of Postgres has not
-    succeeded for 10 minutes (DB unreachable, loop dead). Reveals no data."""
+    """App Service health check (runs behind the Entra login; no exclusion
+    needed). 200 while the process is still doing its first load (Azure probes
+    this path at container start — a 503 there makes it start a second
+    container), 503 when nothing has loaded after the grace period or the
+    background poll of Postgres has not succeeded for 10 minutes."""
     s = store()
-    stale = s.last_check is None or time.time() - s.last_check > 600
+    now = time.time()
+    if not s.frames and now - _STARTED < _STARTUP_GRACE_S:
+        return {"ok": True, "starting": True, "uptime_s": round(now - _STARTED)}
+    stale = s.last_check is None or now - s.last_check > 600
     if not s.frames or stale:
         return JSONResponse({"ok": False, "tables": len(s.frames),
-                             "last_check_age_s": round(time.time() - s.last_check) if s.last_check else None},
+                             "last_check_age_s": round(now - s.last_check) if s.last_check else None},
                             status_code=503)
     return {"ok": True, "version": s.version, "tables": len(s.frames), "warm_seconds": s.warm_seconds,
-            "loaded_at": s.loaded_at, "age_s": round(time.time() - s.loaded_at) if s.loaded_at else None}
+            "loaded_at": s.loaded_at, "age_s": round(now - s.loaded_at) if s.loaded_at else None}
 
 
 @app.get("/api/meta")
