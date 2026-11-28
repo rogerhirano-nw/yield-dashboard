@@ -166,6 +166,33 @@ HIDE_OVERLAYS_JS = """
 }
 """
 
+# What's on screen that could be Newsweek's custom interstitial: the GPT
+# `interstitial` slot iframe (visible = rendered in-frame), and any large
+# fixed/absolute layer covering most of the viewport (a creative that breaks
+# out of its iframe into the page, like the Mobkoi formats).
+INTERSTITIAL_PROBE_JS = """
+() => {
+  const vw = innerWidth, vh = innerHeight;
+  const vis = (e) => { const cs = getComputedStyle(e), r = e.getBoundingClientRect();
+    return cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity > 0.2 && r.width > 0 && r.height > 0; };
+  const ifr = [...document.querySelectorAll('iframe[id^="google_ads_iframe"]')].map((f) => {
+    const r = f.getBoundingClientRect();
+    return {id: f.id.replace('google_ads_iframe_', '').slice(-60), w: Math.round(r.width), h: Math.round(r.height), vis: vis(f)};
+  });
+  const slot = ifr.filter((f) => /interstitial/i.test(f.id));
+  const layers = [...document.querySelectorAll('body *')].filter((e) => {
+    const cs = getComputedStyle(e);
+    if (cs.position !== 'fixed' && cs.position !== 'absolute') return false;
+    const r = e.getBoundingClientRect();
+    return vis(e) && r.width >= vw * 0.6 && r.height >= vh * 0.5 && r.top < vh && r.bottom > 0
+      && !/header|nav|menu|ketch|consent|privacy|paywall/i.test((e.id || '') + ' ' + String(e.className));
+  }).slice(0, 4).map((e) => ({tag: e.tagName.toLowerCase(), id: e.id, cls: String(e.className).slice(0, 50),
+      z: getComputedStyle(e).zIndex, w: Math.round(e.getBoundingClientRect().width), h: Math.round(e.getBoundingClientRect().height)}));
+  return {slot, layers, ad_iframes: ifr.length,
+          slot_seen: slot.some((f) => f.vis && f.w > 50 && f.h > 50)};
+}
+"""
+
 PAGE_KVS_JS = """
 () => {
   const out = {cat: [], brandsafe: [], adexclusion: [], slots: 0};
@@ -273,6 +300,10 @@ def _frame_and_record(out: Path, tag: str, page, is_mobile: bool, shots: list):
         print(f"     device frame skipped: {e}")
 
 
+def vw_of(page) -> int:
+    return page.viewport_size["width"] if page.viewport_size else 1200
+
+
 def _special_shots(page, args, out: Path, cid, meta, vname, is_mobile, shots):
     """Takeover and video modes: no slot to find, so shoot by time instead.
 
@@ -283,6 +314,47 @@ def _special_shots(page, args, out: Path, cid, meta, vname, is_mobile, shots):
     frames a few seconds apart, since either can animate in.
     """
     base = f"{args.line_item}_{cid}_{meta['w']}x{meta['h']}_{vname}"
+    if args.mode == "interstitial":
+        # Newsweek's custom interstitial is a lazy slot: it asks for its ad on
+        # the reader's first scroll (docs/article_sponsor_logo.md), then covers
+        # the page. Scroll with real wheel events, watch for it, and only shoot
+        # once it's on screen — a deck of pages without the ad proves nothing.
+        # How it shows up varies by load (all seen 2026-11-28 on 7496324356):
+        # in the GPT slot iframe; as a Flashtalking layer the creative injects
+        # into the page (ftdiv…, z-index max) while the slot stays 0x0; or in
+        # Newsweek's own interstitial wrapper (…_container / …_drawer). So:
+        # the slot showing, or any large layer that wasn't there before the
+        # first scroll. It also closes again (on further scrolling or a timer),
+        # so stop scrolling the moment it's there and shoot promptly.
+        page.evaluate("window.scrollTo(0, 0)")
+        page.wait_for_timeout(2500)
+        sig = lambda l: (l["tag"], l["id"], l["cls"])  # noqa: E731
+        baseline = {sig(l) for l in page.evaluate(INTERSTITIAL_PROBE_JS)["layers"]}
+        seen = None
+        for step in range(10):
+            page.mouse.move(vw_of(page) // 2, 300)
+            page.mouse.wheel(0, 300)
+            for _ in range(4):  # check often: it can come and go within seconds
+                page.wait_for_timeout(500)
+                info = page.evaluate(INTERSTITIAL_PROBE_JS)
+                new = [l for l in info["layers"] if sig(l) not in baseline]
+                if info["slot_seen"] or new:
+                    seen = "slot" if info["slot_seen"] else f"layer {new[0]['id'] or new[0]['cls']}"
+                    break
+            print(f"     interstitial probe {step}: seen={seen} slot={info['slot']} "
+                  f"new_layers={new[:2]} baseline={len(baseline)}")
+            if seen:
+                break
+        if not seen:
+            print(f"  !! {base}: the interstitial never appeared after scrolling")
+            return
+        for i, wait in enumerate((2000, 3500)):
+            page.wait_for_timeout(wait)
+            page.evaluate(HIDE_OVERLAYS_JS)
+            tag = base + ("" if i == 0 else "_t2")
+            _frame_and_record(out, tag, page, is_mobile, shots)
+            print(f"  shot {tag}: interstitial mode")
+        return
     if args.mode == "video":
         pl = page.query_selector('mux-player, #nw-video-player, video')
         if not pl:
@@ -369,7 +441,7 @@ def main() -> int:
     ap.add_argument("--no-gate", action="store_true",
                     default=os.environ.get("CAPTURE_NO_GATE") == "1",
                     help="shoot even if the page fails the vertical/brand-safety tests")
-    ap.add_argument("--mode", choices=("article", "takeover", "video"),
+    ap.add_argument("--mode", choices=("article", "takeover", "video", "interstitial"),
                     default=os.environ.get("CAPTURE_MODE") or "article",
                     help="article: scroll to the slot (default). takeover: shoot "
                          "the page as it loads, no scrolling, for homepage "
@@ -509,7 +581,7 @@ def main() -> int:
 
                     hidden = page.evaluate(HIDE_OVERLAYS_JS)
 
-                    if args.mode in ("takeover", "video"):
+                    if args.mode in ("takeover", "video", "interstitial"):
                         _special_shots(page, args, out, cid, meta, vname,
                                        is_mobile, shots)
                         continue
@@ -629,6 +701,9 @@ def main() -> int:
         print("\nskipped (would not have served the client's creative):")
         for s in skipped:
             print(f"  - {s}")
+    if not shots and args.mode == "interstitial":
+        print("  ABORTING — interstitial: it didn't appear after scrolling the page, so there's "
+              "nothing to show; shoot it by hand", file=sys.stderr)
     if not shots and native:
         print("  ABORTING — native creative: GAM can't make preview links for native "
               "creatives, so this line has to be shot by hand", file=sys.stderr)

@@ -263,15 +263,15 @@ def build_final(o: dict, work: Path) -> dict:
 
 def capture_mode(line_name: str) -> str:
     """How capture_screenshots should shoot a line. A pre-roll plays in the
-    article's video player. An interstitial can't be shot automatically: it
-    has no in-page slot, and shooting the page as it loads (tested 2026-11-28
-    on Apple Siri, 7496324356) gives eight clean article shots with no ad in
-    them — a deck that would look fine and prove nothing. So it's "manual"."""
+    article's video player. An interstitial has no in-page slot and appears on
+    the reader's first scroll, so it gets its own mode that scrolls, waits for
+    it, and shoots only once it's on screen (shooting the page as it loads gave
+    clean article shots with no ad — tested 2026-11-28 on 7496324356)."""
     n = (line_name or "").lower()
     if "pre-roll" in n or "preroll" in n:
         return "video"
     if dl.derive_format(None, line_name or "") == "Interstitial":
-        return "manual"
+        return "interstitial"
     return "article"
 
 
@@ -298,10 +298,6 @@ def build_deck(lines: list[dict], work: Path, article: str = "") -> dict:
     merged.mkdir(parents=True, exist_ok=True)
     url, done, fails = (article.strip() or "auto"), [], []
     for li in lines:
-        if capture_mode(li.get("line_item_name") or "") == "manual":
-            fails.append(f"line {li['line_item_id']}: interstitial — it appears on its own trigger, "
-                         "so the automatic shoot can't capture it; shoot it by hand")
-            continue
         shots = work / f"shots_{li['line_item_id']}"
         p = _run([sys.executable, "scripts/capture_screenshots.py"],
                  {"CAPTURE_LINE_ITEM": li["line_item_id"], "CAPTURE_ARTICLE_URL": url,

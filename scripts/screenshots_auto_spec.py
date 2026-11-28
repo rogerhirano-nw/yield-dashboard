@@ -21,7 +21,7 @@ REPO = Path(__file__).resolve().parent.parent
 SHOT = re.compile(r"(?P<li>\d+)_(?P<cid>\d+)_(?P<size>\d+x\d+)_(?P<dev>[a-z]+)_context_framed\.png$")
 PLACEMENT = {"970x250": "Billboard", "728x90": "Leaderboard", "300x250": "Medium rectangle",
              "300x600": "Half page", "320x50": "Mobile banner", "300x50": "Mobile banner",
-             "160x600": "Skyscraper", "1x1": "Interstitial"}
+             "160x600": "Skyscraper", "1x1": "Interstitial", "2x1": "Interstitial"}
 
 
 def build_spec(shots_dir: Path, ae_names: dict) -> dict:
@@ -35,8 +35,11 @@ def build_spec(shots_dir: Path, ae_names: dict) -> dict:
     seller = ae_names.get(tok[-1], "") if len(tok) >= 14 else ""
     page = re.sub(r"^https?://(www\.)?", "", m.get("article_url", "")).split("?")[0]
     shots = []
-    for f in sorted(shots_dir.glob("*_context_framed.png"),
-                    key=lambda p: (SHOT.match(p.name) and SHOT.match(p.name)["dev"] != "desktop", p.name)):
+    def order(p):  # desktop first; names the pattern doesn't know (e.g. a second "_t2" frame) last
+        m = SHOT.match(p.name)
+        return (m is None, bool(m) and m["dev"] != "desktop", p.name)
+
+    for f in sorted(shots_dir.glob("*_context_framed.png"), key=order):
         g = SHOT.match(f.name)
         if not g:
             continue
