@@ -15,3 +15,5 @@ anthropic  # auto_fix.py — opt-in via confiant_blocklist.py --auto-fix
 fastapi
 uvicorn[standard]
 azure-monitor-opentelemetry
+Pillow  # openpyxl drops every image (logos in final reports, CCR forms) without it; came via streamlit until 2026-11-28
+python-pptx  # TAG IVT + screenshot decks (and their tests)
