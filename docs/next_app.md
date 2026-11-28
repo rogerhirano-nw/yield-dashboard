@@ -61,4 +61,11 @@ redirect URIs include adops-next). Secret: `AZURE_NEXT_PUBLISH_PROFILE`.
    identical (`st.metric` values compared via AppTest).
 5. When every tab is ported: point `adops` at this app, retire `dashboard.py`.
 
-Remaining: Tools; Configure (settings editor).
+**Tools** is ported too (`next/api/tools.py` + `Tools.tsx`): name builder,
+final-report and deck libraries, the on-demand GitHub workflows (allow-listed;
+writes need an `X-Requested-With: adops` header — a CSRF guard, since the
+Entra cookie alone would otherwise authorise a cross-site POST), and the TAG
+IVT monthly numbers + downloads. adops-next has its own
+`GITHUB_DISPATCH_TOKEN` Key Vault reference.
+
+Remaining: Configure (settings editor).

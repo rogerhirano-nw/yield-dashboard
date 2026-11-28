@@ -257,3 +257,29 @@ main.busy { opacity: .6; transition: opacity .2s; }
 .subtabs button.on { background: var(--text-primary); color: var(--surface-0); border-color: var(--text-primary); }
 .alert-more { margin-top: 6px; color: var(--text-primary); }
 .banner.sev-info { background: var(--accent-info-surface); }
+
+/* Tools */
+.tool { display: grid; gap: 12px; max-width: 1100px; }
+.tool h3 { font: 400 20px var(--font-display); margin: 14px 0 0; }
+.tool p { margin: 0; }
+.fld-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.fld { display: grid; gap: 3px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); }
+.fld input { font: 14px var(--font-sans); text-transform: none; letter-spacing: 0; color: var(--text-primary); padding: 7px 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-1); }
+.fld.wide { grid-column: span 2; }
+.btn-primary { justify-self: start; border: 1px solid var(--text-primary); background: var(--text-primary); color: var(--surface-0); border-radius: var(--radius-sm); padding: 8px 14px; font-weight: 700; margin-top: 8px; }
+.tool form { display: grid; gap: 8px; }
+.tool details > summary { cursor: pointer; color: var(--text-secondary); margin: 6px 0; }
+.name-out { display: flex; gap: 8px; align-items: center; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px; overflow-x: auto; }
+.name-out code { font: 13px ui-monospace, Menlo, monospace; flex: 1; white-space: nowrap; }
+.banner ul { margin: 4px 0 0 18px; padding: 0; }
+.runs { display: grid; gap: 4px; }
+.runs-h { display: flex; justify-content: space-between; align-items: center; }
+.run { display: grid; grid-template-columns: minmax(0, 3fr) minmax(80px, 1fr) minmax(0, 2fr); gap: 10px; align-items: start; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; }
+.run small { color: var(--text-secondary); }
+.dot-Done { color: var(--state-positive-muted); } .dot-Failed { color: var(--state-critical); } .dot-Running { color: var(--state-warning); } .dot-Queued { color: var(--text-muted); }
+.dl { color: var(--text-primary); font-weight: 600; text-decoration: none; display: inline-block; margin: 2px 0; }
+pre.md { white-space: pre-wrap; background: var(--surface-1); border: 1px solid var(--border); padding: 10px; max-height: 420px; overflow: auto; font-size: 12px; }
+.lib { display: grid; gap: 8px; }
+.dt.edit td { padding: 3px 4px; } .dt.edit input { width: 100%; min-width: 90px; font: inherit; text-align: right; border: 1px solid transparent; background: transparent; padding: 4px 6px; }
+.dt.edit input:focus { border-color: var(--border); background: var(--surface-1); outline: none; }
+@media (max-width: 640px) { .run { grid-template-columns: 1fr; } .fld.wide { grid-column: auto; } }
