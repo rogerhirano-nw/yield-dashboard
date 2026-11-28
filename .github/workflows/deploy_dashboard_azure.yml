@@ -1,10 +1,14 @@
-# Deploy the Streamlit dashboard to Azure App Service on every push to main.
+# Deploy the dashboard (FastAPI + React, next/) to Azure App Service on every
+# push to main. Switched from the Streamlit app on 2026-11-28 (docs/next_app.md).
 #
-# Target: https://adops.azurewebsites.net (Entra login),
-# web app `adops`, plan `nw-adops-yield-plan` (B1 Linux,
-# East US 2), RG `rg-adops-supermetrics-prod`. The app builds itself on deploy
-# (SCM_DO_BUILD_DURING_DEPLOYMENT=true → Oryx pip-installs requirements.txt) and
-# starts `python -m streamlit run dashboard.py --server.port 8000 …`.
+# Target: https://adops.azurewebsites.net (Entra login), web app `adops`, plan
+# `nw-adops-yield-plan` (B2 Linux, East US 2), RG `rg-adops-supermetrics-prod`.
+# The React app is built here and shipped as next/web/dist; Oryx pip-installs
+# requirements.txt and the app starts
+#   python -m uvicorn next.api.main:app --host 0.0.0.0 --port 8000
+# Rollback: set the startup command back to
+#   python -m streamlit run dashboard.py --server.port 8000 --server.address 0.0.0.0 --server.headless true
+# (dashboard.py is still in the package).
 # Auth: the web app's publish profile in secret AZURE_WEBAPP_PUBLISH_PROFILE
 # (deploy-only, this app only). Runbook: docs/azure_dashboard.md
 name: Deploy dashboard to Azure
@@ -24,11 +28,19 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
-      - name: Package source (tracked files only)
-        run: git archive --format=zip -o app.zip HEAD && ls -lh app.zip
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: next/web/package-lock.json }
+      - name: Build the React app
+        working-directory: next/web
+        run: npm ci && npm run build
+      - name: Package source + built web app
+        run: |
+          git archive --format=zip -o app.zip HEAD
+          zip -qr app.zip next/web/dist
+          ls -lh app.zip
       - name: Deploy to App Service
         uses: azure/webapps-deploy@v3
         with:
@@ -40,7 +52,7 @@ jobs:
         # app; anything but 5xx/000 means the container is up again.
         run: |
           for i in $(seq 1 40); do
-            c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 https://adops.azurewebsites.net/_stcore/health || true)
+            c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 https://adops.azurewebsites.net/api/health || true)
             echo "try $i: $c"
             case "$c" in 200|302|401) exit 0;; esac
             sleep 15

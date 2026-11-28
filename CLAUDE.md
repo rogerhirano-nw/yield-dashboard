@@ -1083,9 +1083,11 @@ NULL` for the per-LI grain). The `_COL_PROJECT` note above now only bites if a
 raw DV `load()` is ever reintroduced — the main campaigns path doesn't call it.
 
 ## Subsystems with their own docs
-- `docs/next_app.md` — **the replacement dashboard (FastAPI + React, `next/`)**,
-  live side by side at https://adops-next.azurewebsites.net and being ported
-  view by view (Campaigns → Direct first, 2026-11-28). In-memory tables
+- `docs/next_app.md` — **the dashboard is now FastAPI + React (`next/`)**,
+  serving https://adops.azurewebsites.net since 2026-11-28 (every tab ported
+  with parity checks; `adops-next` is the staging copy). `dashboard.py`
+  (Streamlit) is no longer served — the Streamlit notes elsewhere in this file
+  describe the retired app. In-memory tables
   refreshed from Postgres write counters, per-view data prepared once per
   refresh, ~25 ms per request. Each ported view must prove parity with the
   Streamlit one on prod data (`next/scripts/parity_*.py`). New dashboard work
