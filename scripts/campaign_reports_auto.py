@@ -275,6 +275,14 @@ def capture_mode(line_name: str) -> str:
     return "article"
 
 
+ARTICLE_CACHE: dict = {}  # vertical -> article picked earlier in this run
+
+
+def _vertical_key(order_name: str) -> str:
+    t = (order_name or "").split("_")
+    return t[2].lower() if len(t) > 2 else ""
+
+
 def build_deck(lines: list[dict], work: Path, article: str = "") -> dict:
     """One proof-of-placement deck for a campaign: every on-site line of the
     order that's due, shot on the same article (the documented rule is one
@@ -296,22 +304,45 @@ def build_deck(lines: list[dict], work: Path, article: str = "") -> dict:
     ae = json.loads((REPO / "settings.json").read_text()).get("ae_names", {})
     merged = work / "deck"
     merged.mkdir(parents=True, exist_ok=True)
-    url, done, fails = (article.strip() or "auto"), [], []
-    for li in lines:
+    done, fails = [], []
+
+    def shoot(li: dict, url: str):
         shots = work / f"shots_{li['line_item_id']}"
         p = _run([sys.executable, "scripts/capture_screenshots.py"],
                  {"CAPTURE_LINE_ITEM": li["line_item_id"], "CAPTURE_ARTICLE_URL": url,
                   "CAPTURE_OUT_DIR": str(shots), "CAPTURE_NO_GATE": "1" if article.strip() else "0",
                   "CAPTURE_MODE": capture_mode(li.get("line_item_name") or "")})
         if p.returncode != 0 or not (shots / "manifest.json").exists():
-            fails.append(f"line {li['line_item_id']}: " + failure_note((p.stderr or "") + "\n" + (p.stdout or "")))
+            return li, None, failure_note((p.stderr or "") + "\n" + (p.stdout or ""))
+        return li, shots, None
+
+    # The article: the one asked for, else one already picked this run for the
+    # same vertical, else the first line picks it and the rest reuse it.
+    vert = _vertical_key(first["order_name"])
+    url = article.strip() or ARTICLE_CACHE.get(vert) or "auto"
+    queue = list(lines)
+    results = []
+    if url == "auto":
+        r = shoot(queue.pop(0), "auto")
+        results.append(r)
+        if r[1] is not None:
+            url = json.loads((r[1] / "manifest.json").read_text()).get("article_url") or "auto"
+            if url != "auto" and vert:
+                ARTICLE_CACHE[vert] = url
+    # The rest of the campaign's lines in parallel (each is its own browser).
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        results += list(ex.map(lambda li: shoot(li, url), queue))
+    for li, shots, err in results:
+        if shots is None:
+            fails.append(f"line {li['line_item_id']}: {err}")
             continue
         m = json.loads((shots / "manifest.json").read_text())
-        if url == "auto":
-            url = m.get("article_url") or "auto"  # the rest of the campaign on the same page
         spec = sas.build_spec(shots, ae)
         for sh in spec["shots"]:
-            shutil.copy(shots / sh["file"], merged / sh["file"])
+            for k in ("file", "clip", "poster"):
+                if sh.get(k):
+                    shutil.copy(shots / sh[k], merged / sh[k])
         if spec["shots"]:
             done.append((li, spec, m))
     if not done:

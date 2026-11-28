@@ -162,8 +162,27 @@ def build(spec: dict, base: Path, out: Path) -> None:
                                    Inches(py + pad + (bh - h) / 2),
                                    Inches(w), Inches(h))
         pic._element.nvPicPr.cNvPr.set("descr", sh.get("alt", ""))
-        _footer(s, f"{sh.get('page_url', spec['page_url'])} · {sh.get('captured', spec['captured'])} · {sh['size']} · "
-                   f"{i}/{len(shots)}")
+        foot = (f"{sh.get('page_url', spec['page_url'])} · {sh.get('captured', spec['captured'])} · {sh['size']}"
+                + (f" · {sh['verified']}" if sh.get("verified") else "") + f" · {i}/{len(shots)}")
+        _footer(s, foot)
+
+        # Animated creatives (interstitials, pre-rolls): the seconds after the ad
+        # appeared, as a playable video, right after the still.
+        if sh.get("clip") and (base / sh["clip"]).exists():
+            v = prs.slides.add_slide(blank)
+            _background(v, PAPER)
+            _eyebrow(v, f"{sh['size']} · {sh['device']} · Video")
+            _text(v, f"{sh['title']} — as it plays", M, 1.0, W - 2 * M, 0.7, font=SERIF, size=30,
+                  bold=True, color=INK)
+            _rect(v, px, py, pw, ph, PANEL, MSO_SHAPE.ROUNDED_RECTANGLE).adjustments[0] = 0.02
+            poster = base / sh.get("poster", sh["file"])
+            with Image.open(poster) as im:
+                vw_, vh_ = im.size
+            k2 = min(bw / vw_, bh / vh_)
+            w2, h2 = vw_ * k2, vh_ * k2
+            v.shapes.add_movie(str(base / sh["clip"]), Inches(px + pad + (bw - w2) / 2), Inches(py + pad + (bh - h2) / 2),
+                               Inches(w2), Inches(h2), poster_frame_image=str(poster), mime_type="video/mp4")
+            _footer(v, foot.rsplit(" · ", 1)[0] + " · click to play")
 
     # Closing slide: who sold it, so whoever opens the deck knows whose
     # campaign it is (Roger, 2026-09-24).
@@ -187,7 +206,7 @@ def main() -> int:
     args = ap.parse_args()
     spec = json.loads(args.spec.read_text())
     build(spec, args.spec.parent, args.out)
-    n = 2 + len(spec["shots"]) + (1 if spec.get("seller") else 0)
+    n = 2 + len(spec["shots"]) + sum(1 for x in spec["shots"] if x.get("clip")) + (1 if spec.get("seller") else 0)
     print(f"wrote {args.out}  ({n} slides)")
     return 0
 
