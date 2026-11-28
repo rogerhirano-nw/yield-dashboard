@@ -31,3 +31,17 @@ def test_tech_vertical_accepts_the_tags_the_tech_section_uses():
     cats = accepted_cats(["technology"])
     assert {"nwus-technology", "nwus-ai", "nwus-news", "nwus-business"} <= set(cats)
     assert accepted_cats(["health"]) == ["nwus-health"]   # other verticals unchanged
+
+
+def test_build_spec_ignores_second_frames(tmp_path):
+    # interstitial mode also leaves "..._t2_context_framed.png"; sorting them
+    # crashed the spec (bool vs None) — 2026-11-28, line 7496324356
+    import json
+    (tmp_path / "manifest.json").write_text(json.dumps({
+        "order_name": "Newsweek_PG_Tech_ADX_DV360_Omnicom_OMD_Apple-Siri-AI-Q127_US_Interstitial_$16_Team-USA_ILee",
+        "line_item_id": "7496324356", "order_id": "4257718205", "article_url": "https://www.newsweek.com/x-1234567"}))
+    for n in ("7496324356_1_2x1_mobile", "7496324356_1_2x1_desktop", "7496324356_1_2x1_desktop_t2"):
+        (tmp_path / f"{n}_context_framed.png").write_bytes(b"")
+    spec = sas.build_spec(tmp_path, {})
+    assert [s["device"] for s in spec["shots"]] == ["Desktop", "Mobile"]
+    assert spec["shots"][0]["title"] == "Interstitial on desktop"

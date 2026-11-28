@@ -35,8 +35,11 @@ def build_spec(shots_dir: Path, ae_names: dict) -> dict:
     seller = ae_names.get(tok[-1], "") if len(tok) >= 14 else ""
     page = re.sub(r"^https?://(www\.)?", "", m.get("article_url", "")).split("?")[0]
     shots = []
-    for f in sorted(shots_dir.glob("*_context_framed.png"),
-                    key=lambda p: (SHOT.match(p.name) and SHOT.match(p.name)["dev"] != "desktop", p.name)):
+    def order(p):  # desktop first; names the pattern doesn't know (e.g. a second "_t2" frame) last
+        m = SHOT.match(p.name)
+        return (m is None, bool(m) and m["dev"] != "desktop", p.name)
+
+    for f in sorted(shots_dir.glob("*_context_framed.png"), key=order):
         g = SHOT.match(f.name)
         if not g:
             continue
