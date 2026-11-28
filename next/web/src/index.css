@@ -311,3 +311,27 @@ pre.md { white-space: pre-wrap; background: var(--surface-1); border: 1px solid 
 .kv .fbtn { justify-self: start; }
 textarea.json { width: 100%; font: 12.5px ui-monospace, Menlo, monospace; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-0); }
 @media (max-width: 760px) { .cfg-item { grid-template-columns: 1fr; } }
+
+/* Phone pass (2026-11-28): checked on an iPhone 14 viewport with production data. */
+@media (max-width: 640px) {
+  /* triage pills: one swipeable row instead of three wrapped rows */
+  .triage-pills { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
+  .triage-pills::-webkit-scrollbar { display: none; }
+  .fpill { white-space: nowrap; }
+  /* totals: 3 across, figures only; the lead tile keeps its trend line */
+  .kpi-row { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .kpi-row .tile { padding: 8px 9px; }
+  .kpi-row .tile:not(.tile--lead) .spark, .kpi-row .tile:not(.tile--lead) .tile-sub { display: none; }
+  .kpi-row .tile:not(.tile--lead) .tile-value { font-size: 19px; }
+  .tile-label { font-size: 9.5px; letter-spacing: .05em; }
+  /* priority flight: stacked, stats 2x2 */
+  .flight > summary { grid-template-columns: 1fr; gap: 10px; }
+  .fl-stats { grid-template-columns: 1fr 1fr; }
+  .fl-cpa .pill, .fl-cpa span { white-space: nowrap; }
+  .fl-body, .fl-body > * { min-width: 0; }
+  .fl-body { overflow-x: auto; }
+  .fl-hero { grid-template-columns: 1fr 1fr; }
+  /* table header: compact pager */
+  .pager--top button { width: 34px; height: 34px; font-size: 17px; }
+  .chart-dates { font-size: 10px; }
+}
