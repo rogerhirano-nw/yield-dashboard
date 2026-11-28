@@ -17,3 +17,4 @@ uvicorn[standard]
 azure-monitor-opentelemetry
 Pillow  # openpyxl drops every image (logos in final reports, CCR forms) without it; came via streamlit until 2026-11-28
 python-pptx  # TAG IVT + screenshot decks (and their tests)
+pyarrow  # pandas imports it when present; came via streamlit until 2026-11-28 and a partial leftover in pydeps/ broke startup
