@@ -216,6 +216,8 @@ def failure_note(text: str) -> str:
     for x in lines:
         if x.startswith("ABORTING"):
             return x.replace("ABORTING — ", "").replace("ABORTING", "").strip(" —")[:240]
+    if "PREVIEW_PROGRAMM" in (text or ""):
+        return "programmatic line: GAM can't make preview links for programmatic (PG / PD) line items, so this line has to be shot by hand"
     if "NATIVE_CREATIVES" in (text or ""):
         return "native creative: GAM can't make preview links for native creatives, so this line has to be shot by hand"
     for x in reversed(lines):
@@ -275,6 +277,14 @@ def capture_mode(line_name: str) -> str:
     return "article"
 
 
+ARTICLE_CACHE: dict = {}  # vertical -> article picked earlier in this run
+
+
+def _vertical_key(order_name: str) -> str:
+    t = (order_name or "").split("_")
+    return t[2].lower() if len(t) > 2 else ""
+
+
 def build_deck(lines: list[dict], work: Path, article: str = "") -> dict:
     """One proof-of-placement deck for a campaign: every on-site line of the
     order that's due, shot on the same article (the documented rule is one
@@ -296,28 +306,60 @@ def build_deck(lines: list[dict], work: Path, article: str = "") -> dict:
     ae = json.loads((REPO / "settings.json").read_text()).get("ae_names", {})
     merged = work / "deck"
     merged.mkdir(parents=True, exist_ok=True)
-    url, done, fails = (article.strip() or "auto"), [], []
-    for li in lines:
+    done, fails = [], []
+
+    def shoot(li: dict, url: str):
         shots = work / f"shots_{li['line_item_id']}"
         p = _run([sys.executable, "scripts/capture_screenshots.py"],
                  {"CAPTURE_LINE_ITEM": li["line_item_id"], "CAPTURE_ARTICLE_URL": url,
                   "CAPTURE_OUT_DIR": str(shots), "CAPTURE_NO_GATE": "1" if article.strip() else "0",
-                  "CAPTURE_MODE": capture_mode(li.get("line_item_name") or "")})
+                  "CAPTURE_MODE": capture_mode(li.get("line_item_name") or ""),
+                  "CAPTURE_ONE_PER_SIZE": "1"})
         if p.returncode != 0 or not (shots / "manifest.json").exists():
-            fails.append(f"line {li['line_item_id']}: " + failure_note((p.stderr or "") + "\n" + (p.stdout or "")))
+            return li, None, failure_note((p.stderr or "") + "\n" + (p.stdout or ""))
+        return li, shots, None
+
+    # The article: the one asked for, else one already picked this run for the
+    # same vertical, else the first line picks it and the rest reuse it.
+    vert = _vertical_key(first["order_name"])
+    url = article.strip() or ARTICLE_CACHE.get(vert) or "auto"
+    queue = list(lines)
+    results = []
+    if url == "auto":
+        r = shoot(queue.pop(0), "auto")
+        results.append(r)
+        if r[1] is not None:
+            url = json.loads((r[1] / "manifest.json").read_text()).get("article_url") or "auto"
+            if url != "auto" and vert:
+                ARTICLE_CACHE[vert] = url
+    # The rest of the campaign's lines in parallel (each is its own browser).
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        results += list(ex.map(lambda li: shoot(li, url), queue))
+    for li, shots, err in results:
+        if shots is None:
+            fails.append(f"line {li['line_item_id']}: {err}")
             continue
         m = json.loads((shots / "manifest.json").read_text())
-        if url == "auto":
-            url = m.get("article_url") or "auto"  # the rest of the campaign on the same page
         spec = sas.build_spec(shots, ae)
         for sh in spec["shots"]:
-            shutil.copy(shots / sh["file"], merged / sh["file"])
+            for k in ("file", "clip", "poster"):
+                if sh.get(k):
+                    shutil.copy(shots / sh[k], merged / sh[k])
         if spec["shots"]:
             done.append((li, spec, m))
     if not done:
         return {**base, "status": "failed", "note": "; ".join(fails) or "no framed in-context shots"}
     spec = dict(done[0][1])
-    spec["shots"] = [sh for _, sp, _ in done for sh in sp["shots"]]
+    seen_sd: set = set()
+    spec["shots"] = []
+    for _, sp, _ in done:  # one slide per size x device for the campaign (39 -> a handful for PepsiCo)
+        for sh in sp["shots"]:
+            k = (sh["size"], sh["device"])
+            if k in seen_sd and not sh.get("clip"):
+                continue
+            seen_sd.add(k)
+            spec["shots"].append(sh)
     spec["facts"] = [["Line items", ", ".join(li["line_item_id"] for li, _, _ in done)] if f[0] == "Line item" else f
                      for f in spec["facts"]]
     (merged / "spec.json").write_text(json.dumps(spec, ensure_ascii=False))
@@ -407,7 +449,9 @@ def main() -> int:
                      "end": _d(getattr(li, "endDateTime", None))} for li in lis]
         else:
             todo = started_lines(client, start, end)
-        if not a.force:
+        # Only the daily window skips lines that already have a deck; asking for
+        # specific orders / line items means "build this one now".
+        if not a.force and not (a.orders.strip() or a.line_items.strip()):
             have = covered_lines(e)
             todo = [x for x in todo if x["line_item_id"] not in have]
         groups: dict = {}
@@ -419,27 +463,40 @@ def main() -> int:
 
     print(f"{a.kind}: window {start} → {end}, {len(todo)} candidate(s)")
     done = ok = 0
+    todo_run = []
     for item in todo:
         oid, lid = keyf(item)
         if a.kind == "final" and not a.force and already(e, a.kind, oid, lid):
             print(f"  skip {oid} {lid} — already built")
             continue
-        if done >= a.max:
+        if len(todo_run) >= a.max:
             print(f"  stopping at --max {a.max}; the rest go on the next run")
             break
-        done += 1
+        todo_run.append(item)
+
+    def run_one(item):
+        oid, lid = keyf(item)
         first = item[0] if isinstance(item, list) else item
-        print(f"  build {a.kind} {oid} {lid} {first.get('order_name', '')[:90]}")
+        print(f"  build {a.kind} {oid} {lid} {first.get('order_name', '')[:90]}", flush=True)
         with tempfile.TemporaryDirectory() as td:
             try:
-                row = builder(item, Path(td))
+                return builder(item, Path(td))
             except Exception as ex:  # noqa: BLE001
-                row = {"kind": a.kind, "order_id": oid, "line_item_id": lid,
-                       "order_name": first.get("order_name"), "status": "failed",
-                       "note": f"{type(ex).__name__}: {ex}"[:500]}
-        store(e, row)
-        ok += row["status"] == "ok"
-        print(f"    -> {row['status']} {row.get('file_name') or row.get('note', '')[:200]}")
+                return {"kind": a.kind, "order_id": oid, "line_item_id": lid,
+                        "order_name": first.get("order_name"), "status": "failed",
+                        "note": f"{type(ex).__name__}: {ex}"[:500]}
+
+    # Decks: three campaigns at a time (each line is its own browser); final
+    # reports stay one at a time (GAM report quota).
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    done = ok = 0
+    with ThreadPoolExecutor(max_workers=3 if a.kind == "deck" else 1) as ex:
+        for fut in as_completed([ex.submit(run_one, it) for it in todo_run]):
+            row = fut.result()
+            store(e, row)
+            done += 1
+            ok += row["status"] == "ok"
+            print(f"    -> {row['status']} {row.get('file_name') or row.get('note', '')[:200]}", flush=True)
     print(f"{ok} of {done} built")
     return 0 if ok == done else 1
 

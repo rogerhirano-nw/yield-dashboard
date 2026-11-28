@@ -44,6 +44,8 @@ import argparse
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -151,6 +153,15 @@ HIDE_OVERLAYS_JS = """
                 '#credential_picker_container',
                 'iframe[src*="accounts.google.com/gsi"]'];
   let n = 0;
+  // Ketch's "Your Privacy Choices" panel shows up under several markups;
+  // catch it by what it says, not only by class.
+  for (const el of document.querySelectorAll('div, section, aside')) {
+    const cs = getComputedStyle(el);
+    if ((cs.position === 'fixed' || cs.position === 'sticky') && /Your Privacy Choices|Manage Preferences/i.test(el.innerText || '')
+        && el.getBoundingClientRect().height > 40 && el.getBoundingClientRect().width < innerWidth * 0.9) {
+      el.style.setProperty('display', 'none', 'important'); n++;
+    }
+  }
   for (const s of sels) {
     for (const el of document.querySelectorAll(s)) {
       const r = el.getBoundingClientRect();
@@ -192,6 +203,135 @@ INTERSTITIAL_PROBE_JS = """
           slot_seen: slot.some((f) => f.vis && f.w > 50 && f.h > 50)};
 }
 """
+
+# Every GPT slot on the page and what it rendered (line item + creative ids,
+# from the ad server's own response). This is how a shot is verified: the
+# slot we photograph is the one GPT says served THIS line's creative, never
+# just "the first iframe of the right width".
+GPT_SLOTS_JS = """
+() => {
+  try {
+    if (!window.googletag || !googletag.pubads || !googletag.apiReady) return null;
+    return googletag.pubads().getSlots().map((s) => {
+      const r = s.getResponseInformation();
+      return {div: s.getSlotElementId(), path: s.getAdUnitPath(),
+              li: r && r.lineItemId != null ? String(r.lineItemId) : null,
+              cr: r && r.creativeId != null ? String(r.creativeId) : null};
+    });
+  } catch (e) { return null; }
+}
+"""
+
+CLIP_MARKS: dict = {}   # shot base name -> time the ad appeared (for the video clip)
+VERIFIED: dict = {}     # shot tag -> what GPT said about the slot we shot
+
+
+def _served(page, line_item: str, cid: str) -> dict | None:
+    for sl in page.evaluate(GPT_SLOTS_JS) or []:
+        if sl.get("li") == str(line_item) or sl.get("cr") == str(cid):
+            return sl
+    return None
+
+
+EXACT_SLOT_JS = """
+([w, h]) => {
+  const slots = (window.googletag && googletag.pubads) ? googletag.pubads().getSlots() : [];
+  for (const fr of document.querySelectorAll('iframe[id^="google_ads_iframe"]')) {
+    if (fr.getAttribute('width') != String(w) || fr.getAttribute('height') != String(h)) continue;
+    const r = fr.getBoundingClientRect();
+    if (r.width < 2) continue;
+    let div = fr.closest('[id]'); while (div && !slots.some(s => s.getSlotElementId() === div.id)) div = div.parentElement && div.parentElement.closest('[id]');
+    const sl = div ? slots.find(s => s.getSlotElementId() === div.id) : null;
+    const ri = sl ? sl.getResponseInformation() : null;
+    return {div: div ? div.id : null, frame: fr.id, path: sl ? sl.getAdUnitPath() : null,
+            li: ri && ri.lineItemId != null ? String(ri.lineItemId) : null,
+            cr: ri && ri.creativeId != null ? String(ri.creativeId) : null};
+  }
+  return null;
+}
+"""
+
+
+def _exact_size_slot(page, line_item: str, w: int, h: int):
+    """The old rule, as a fallback: the ad iframe with the creative's exact size.
+    Rejected when GPT says that slot served a different line (a house ad)."""
+    hit = page.evaluate(EXACT_SLOT_JS, [w, h])
+    if not hit or (hit.get("li") and hit["li"] != str(line_item)):
+        return None, hit
+    el = page.query_selector(f'[id="{hit["frame"]}"]')
+    return el, hit
+
+
+def _find_served_slot(page, line_item: str, cid: str, sticky: bool, budget_ms: int = 24_000):
+    """Scroll until GPT reports a slot that rendered this line item's creative,
+    then bring that slot on screen and wait for its iframe to have a size.
+    Returns (element, slot_info) or (None, last_slots)."""
+    waited, refreshed = 0, False
+    while waited < budget_ms:
+        sl = _served(page, line_item, cid)
+        if sl:
+            el = page.query_selector(f'[id="{sl["div"]}"]')
+            if el and not sticky:
+                try:
+                    el.scroll_into_view_if_needed(timeout=8000)
+                except Exception:  # noqa: BLE001
+                    return None, page.evaluate(GPT_SLOTS_JS)
+            for _ in range(24):  # the iframe gets its size a beat after the response
+                fr = el.query_selector("iframe") if el else None
+                box = fr.bounding_box() if fr else None
+                if box and box["height"] > 0:
+                    break
+                page.wait_for_timeout(250)
+            page.wait_for_timeout(700)
+            return el, sl
+        if sticky:
+            if not refreshed and waited >= budget_ms // 2:
+                page.evaluate(STICKY_REFRESH_JS)
+                refreshed = True
+            page.wait_for_timeout(800)
+            waited += 800
+        else:
+            page.mouse.wheel(0, 650)  # lazy slots load as the reader scrolls
+            page.wait_for_timeout(550)
+            waited += 550
+    return None, page.evaluate(GPT_SLOTS_JS)
+
+
+def _blank(path) -> bool:
+    """An ad area that's one flat colour hasn't rendered yet."""
+    try:
+        from PIL import Image, ImageStat
+        with Image.open(path) as im:
+            return max(ImageStat.Stat(im.convert("L")).stddev) < 3.0
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _wait_ready(page, budget_ms: int = 6000) -> None:
+    """Instead of a fixed 5 s: go as soon as GPT is up and the page's own
+    key-values (cat, brandsafe) are readable."""
+    waited = 0
+    while waited < budget_ms:
+        kv = page.evaluate(PAGE_KVS_JS)
+        if kv and (kv.get("cat") or kv.get("brandsafe")):
+            return
+        page.wait_for_timeout(250)
+        waited += 250
+
+
+def _clip(video_path, out_mp4, start: float, seconds: float = 6.0) -> bool:
+    """Trim the context's recording to the seconds after the ad appeared, as MP4."""
+    if not video_path or not shutil.which("ffmpeg"):
+        return False
+    r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{max(0.0, start):.2f}", "-i", str(video_path),
+                        "-t", f"{seconds:.1f}", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                        "-movflags", "+faststart", str(out_mp4)], capture_output=True, text=True)
+    return r.returncode == 0 and pathlib_exists(out_mp4)
+
+
+def pathlib_exists(p) -> bool:
+    return Path(str(p)).exists() and Path(str(p)).stat().st_size > 0
+
 
 PAGE_KVS_JS = """
 () => {
@@ -340,6 +480,12 @@ def _special_shots(page, args, out: Path, cid, meta, vname, is_mobile, shots):
                 new = [l for l in info["layers"] if sig(l) not in baseline]
                 if info["slot_seen"] or new:
                     seen = "slot" if info["slot_seen"] else f"layer {new[0]['id'] or new[0]['cls']}"
+                    ours = _served(page, args.line_item, cid)
+                    seen += f" · GPT: {'line ' + ours['li'] if ours else 'line not reported'}"
+                    if ours:
+                        VERIFIED[base] = {"slot": ours["div"], "ad_unit": ours.get("path"),
+                                          "line_item": ours["li"], "creative": ours.get("cr")}
+                    CLIP_MARKS[base] = time.time()
                     break
             print(f"     interstitial probe {step}: seen={seen} slot={info['slot']} "
                   f"new_layers={new[:2]} baseline={len(baseline)}")
@@ -377,6 +523,7 @@ def _special_shots(page, args, out: Path, cid, meta, vname, is_mobile, shots):
     else:
         page.evaluate("window.scrollTo(0, 0)")
         page.wait_for_timeout(1500)
+    CLIP_MARKS[base] = time.time()
     for i, wait in enumerate((0, 6000)):
         page.wait_for_timeout(wait)
         page.evaluate(HIDE_OVERLAYS_JS)
@@ -406,7 +553,10 @@ def find_page(browser, slugs: list[str], tries: int = 25) -> str | None:
     page = ctx.new_page()
     cands: list[str] = []
     try:
-        for path in [SECTION_PATHS[x] for x in slugs if x in SECTION_PATHS] or ["/"]:
+        # No vertical in the order name: a neutral section, never the homepage
+        # (it led a PepsiCo Foundation deck onto a Trump approval-rating story).
+        neutral = ["/travel", "/personal-finance", "/business", "/culture"]
+        for path in [SECTION_PATHS[x] for x in slugs if x in SECTION_PATHS] or neutral:
             try:
                 page.goto("https://www.newsweek.com" + path,
                           wait_until="domcontentloaded", timeout=60_000)
@@ -420,11 +570,15 @@ def find_page(browser, slugs: list[str], tries: int = 25) -> str | None:
         for u in cands[:tries]:
             try:
                 page.goto(u, wait_until="domcontentloaded", timeout=60_000)
-                page.wait_for_timeout(5000)
+                _wait_ready(page)
                 ok, detail = gate_page(page, slugs, False)
             except Exception as e:  # noqa: BLE001
                 print(f"  page finder: {u}: {e}")
                 continue
+            if ok and not slugs:
+                cat = (page.evaluate(PAGE_KVS_JS).get("cat") or [""])[0] or ""
+                if re.search(r"news|politic|world|crime", cat):
+                    ok, detail = False, detail + f"  [no vertical: {cat} is too newsy]"
             print(f"  page finder: {u}\n     {detail.splitlines()[0]}{'' if ok else '  -> no'}")
             if ok:
                 return u
@@ -514,6 +668,7 @@ def main() -> int:
 
     shots, skipped = [], []
     native: set = set()
+    programmatic: set = set()
     with sync_playwright() as pw:
         browser = pw.chromium.launch(args=["--disable-dev-shm-usage",
                                               "--autoplay-policy=no-user-gesture-required"])
@@ -528,6 +683,13 @@ def main() -> int:
             args.article_url = found
             print(f"  article  : {found} (picked automatically)")
 
+        if os.environ.get("CAPTURE_ONE_PER_SIZE") == "1":
+            by_size: dict = {}
+            for cid_, meta_ in creatives.items():
+                by_size.setdefault((meta_["w"], meta_["h"]), (cid_, meta_))
+            if len(by_size) < len(creatives):
+                print(f"  one creative per size: {len(by_size)} of {len(creatives)}")
+            creatives = {c: m for c, m in by_size.values()}
         for cid, meta in creatives.items():
             cw = meta["w"]
             for vname, vw, vh, is_mobile in VIEWPORTS:
@@ -552,6 +714,8 @@ def main() -> int:
                 except Exception as e:
                     if "NATIVE_CREATIVES" in str(e):
                         native.add(cid)
+                    if "PREVIEW_PROGRAMM" in str(e):
+                        programmatic.add(cid)
                     print(f"  !! getPreviewUrl({args.line_item},{cid}): {e}")
                     continue
 
@@ -564,11 +728,15 @@ def main() -> int:
                     # requests the mobile sticky (300x50/320x50), so a
                     # sticky-only creative has nowhere to serve.
                     **({"user_agent": MOBILE_UA} if is_mobile else {}),
+                    **({"record_video_dir": str(out / "_video"), "record_video_size": {"width": vw, "height": vh}}
+                       if args.mode in ("interstitial", "video") else {}),
                 )
+                t0 = time.time()
                 page = ctx.new_page()
+                base = f"{args.line_item}_{cid}_{cw}x{meta['h']}_{vname}"
                 try:
                     page.goto(url, wait_until="domcontentloaded", timeout=90_000)
-                    page.wait_for_timeout(5000)
+                    _wait_ready(page)
 
                     if gated_ok is None:
                         gated_ok, detail = gate_page(page, slugs, args.no_gate)
@@ -586,69 +754,55 @@ def main() -> int:
                                        is_mobile, shots)
                         continue
 
-                    # Lazy slots only exist once scrolled near — walk the page.
-                    for y in range(0, 6000, 600):
-                        page.evaluate(f"window.scrollTo(0, {y})")
-                        page.wait_for_timeout(350)
-                    page.wait_for_timeout(2500)
+                    # Find the slot GPT says served THIS line's creative and shoot
+                    # that one; if none did, say what the page served instead.
+                    frame, sl = _find_served_slot(page, args.line_item, cid, sticky)
+                    confirmed = frame is not None
+                    if frame is None:  # GPT didn't name our line: exact-size iframe, unconfirmed
+                        others = sl
+                        frame, hit = _exact_size_slot(page, args.line_item, cw, meta["h"])
+                        if frame is not None:
+                            try:
+                                frame.scroll_into_view_if_needed(timeout=8000)
+                            except Exception:  # noqa: BLE001
+                                pass
+                            page.wait_for_timeout(700)
+                            sl = {"div": hit.get("div"), "path": hit.get("path"), "li": hit.get("li"), "cr": hit.get("cr")}
+                            print(f"     {cw}x{meta['h']}: GPT didn't report this line; shooting the exact-size "
+                                  f"slot {hit.get('div')} (unconfirmed)")
+                        else:
+                            sl = others
                     page.evaluate(HIDE_OVERLAYS_JS)
-
-                    # The creative's OWN iframe first. A bare
-                    # `iframe[id^=google_ads_iframe]` matches every slot on the
-                    # page, and a selector LIST returns whichever comes first in
-                    # document order — not the one we asked for — so the sized
-                    # match has to be its own query, tried first.
-                    if sticky:
-                        # Fixed footer: never scroll to it, and never fall back
-                        # to an in-article iframe — that's a different slot.
-                        frame, sstate = _wait_for_sticky(page, cw, meta["h"])
-                        exact = frame is not None
-                        page.evaluate(HIDE_OVERLAYS_JS)
-                        print(f"     sticky slot: {sstate}")
-                    else:
-                        frame = page.query_selector(
-                            f'iframe[id^="google_ads_iframe"][width="{cw}"]')
-                        exact = frame is not None
-                        if frame is None:
-                            frame = page.query_selector(
-                                'iframe[id^="google_ads_iframe"]')
-                    if frame and not sticky:
+                    if frame is None:
+                        others = [f"{x['path'].split('/')[-1]}: line {x['li']}" for x in (sl or []) if x.get("li")][:5]
+                        print(f"  !! {cw}x{meta['h']} on {vname}: no slot served line {args.line_item} / creative "
+                              f"{cid}; the page served {others or 'nothing it reported'} — not shot")
+                        continue
+                    tag = base
+                    crop_path = out / f"{tag}_crop.png"
+                    for attempt in (1, 2):
                         try:
-                            frame.scroll_into_view_if_needed(timeout=8000)
-                        except Exception as e:  # a hidden / zero-size slot can't be scrolled to
-                            print(f"  !! {cw}x{meta['h']} on {vname}: slot not reachable ({type(e).__name__}); skipped")
-                            ctx.close()
-                            continue
-                        page.wait_for_timeout(1200)
+                            frame.screenshot(path=str(crop_path))
+                        except Exception as e:  # noqa: BLE001
+                            print(f"     crop failed: {e}")
+                            break
+                        if not _blank(crop_path):
+                            break
+                        print(f"     ad area still blank (attempt {attempt}); waiting")
+                        page.wait_for_timeout(2500)
                         page.evaluate(HIDE_OVERLAYS_JS)
-
-                    tag = f"{args.line_item}_{cid}_{cw}x{meta['h']}_{vname}"
+                    if crop_path.exists() and _blank(crop_path):
+                        print(f"  !! {tag}: the ad never painted (blank) — not shot")
+                        crop_path.unlink()
+                        continue
                     ctx_path = out / f"{tag}_context.png"
                     page.screenshot(path=str(ctx_path), full_page=False)
                     shots.append(ctx_path.name)
-
-                    # Element screenshot, not page+clip: a clip rect is in page
-                    # coordinates while bounding_box() is viewport-relative, so
-                    # on a scrolled page the two disagree and the crop lands
-                    # somewhere else entirely. Shooting the slot wrapper gives
-                    # the padding a bare iframe would not.
-                    if frame:
-                        target = frame
-                        wrapper = page.query_selector(
-                            '#dfp-ad-sticky' if sticky else
-                            '[id^="dfp-ad-inarticle"], [id^="dfp-ad-"]')
-                        if wrapper:
-                            wbox, fbox = wrapper.bounding_box(), frame.bounding_box()
-                            # only prefer the wrapper when it actually contains
-                            # this iframe, rather than some other slot's
-                            if wbox and fbox and abs(wbox["y"] - fbox["y"]) < 400:
-                                target = wrapper
-                        try:
-                            crop_path = out / f"{tag}_crop.png"
-                            target.screenshot(path=str(crop_path))
-                            shots.append(crop_path.name)
-                        except Exception as e:
-                            print(f"     crop failed: {e}")
+                    if crop_path.exists():
+                        shots.append(crop_path.name)
+                    if confirmed:
+                        VERIFIED[tag] = {"slot": sl["div"], "ad_unit": sl.get("path"), "line_item": sl["li"], "creative": sl.get("cr")}
+                    exact, hidden = True, page.evaluate(HIDE_OVERLAYS_JS)
 
                     # A bare screenshot reads as a cropped page. The framed
                     # copy — phone on mobile, MacBook on desktop — sits
@@ -665,20 +819,18 @@ def main() -> int:
                     except Exception as e:
                         print(f"     device frame skipped: {e}")
 
-                    if sticky and not exact:
-                        print(f"     WARNING: the {cw}x{meta['h']} creative never "
-                              f"rendered in the sticky footer \u2014 this shot "
-                              f"does not show it; don't use it")
-                    if frame and not exact:
-                        print(f"     WARNING: no {cw}-wide ad iframe on the "
-                              f"page; shot the first slot found, which may be "
-                              f"a different placement \u2014 check this one by eye")
-                    print(f"  shot {tag}: overlays hidden={hidden}, "
-                          f"ad iframe={'exact' if exact else ('fallback' if frame else 'NOT FOUND')}")
+                    print(f"  shot {tag}: " + (f"verified — GPT slot {sl['div']} served line {sl['li']} creative {sl.get('cr')}"
+                                                 if confirmed else f"exact-size slot {sl.get('div')}, not confirmed by GPT"))
                 except Exception as e:
                     print(f"  !! {cid}/{vname}: {e}")
                 finally:
+                    vid = page.video if args.mode in ("interstitial", "video") else None
                     ctx.close()
+                    if vid and base in CLIP_MARKS:
+                        mp4 = out / f"{base}_clip.mp4"
+                        if _clip(vid.path(), mp4, CLIP_MARKS[base] - t0 - 0.5):
+                            shots.append(mp4.name)
+                            print(f"     clip {mp4.name}")
 
         browser.close()
 
@@ -691,7 +843,7 @@ def main() -> int:
         "line_item_id": str(args.line_item), "line_item_name": getattr(li, "name", ""),
         "article_url": args.article_url,
         "captured": datetime.now(ZoneInfo("America/New_York")).strftime("%-d %b %Y, %-I:%M %p ET"),
-        "shots": sorted(shots), "skipped": skipped,
+        "shots": sorted(shots), "skipped": skipped, "verified": VERIFIED,
     }, indent=2))
 
     print(f"\n{len(shots)} shot(s) -> {out}")
@@ -704,6 +856,9 @@ def main() -> int:
     if not shots and args.mode == "interstitial":
         print("  ABORTING — interstitial: it didn't appear after scrolling the page, so there's "
               "nothing to show; shoot it by hand", file=sys.stderr)
+    if not shots and programmatic:
+        print("  ABORTING — programmatic line: GAM can't make preview links for programmatic "
+              "(PG / PD) line items, so this line has to be shot by hand", file=sys.stderr)
     if not shots and native:
         print("  ABORTING — native creative: GAM can't make preview links for native "
               "creatives, so this line has to be shot by hand", file=sys.stderr)

@@ -45,10 +45,17 @@ def build_spec(shots_dir: Path, ae_names: dict) -> dict:
             continue
         device = g["dev"].capitalize()
         kind = PLACEMENT.get(g["size"], "Ad")
-        shots.append({"size": g["size"], "device": device,
-                      "title": f"{kind} on {device.lower()}",
-                      "file": f.name,
-                      "alt": f"{adv} {g['size']} {kind.lower()} on a Newsweek article, {device.lower()}"})
+        sh = {"size": g["size"], "device": device,
+              "title": f"{kind} on {device.lower()}",
+              "file": f.name,
+              "alt": f"{adv} {g['size']} {kind.lower()} on a Newsweek article, {device.lower()}"}
+        base = f.name[:-len("_context_framed.png")]
+        if (shots_dir / f"{base}_clip.mp4").exists() and (shots_dir / f"{base}_context.png").exists():
+            sh["clip"], sh["poster"] = f"{base}_clip.mp4", f"{base}_context.png"
+        v = (m.get("verified") or {}).get(base)
+        if v:  # what GAM's own ad tag said this slot served: the slide's evidence
+            sh["verified"] = f"GAM line {v.get('line_item')} · creative {v.get('creative') or g['cid']}"
+        shots.append(sh)
     spec = {"advertiser": adv, "campaign": camp, "captured": m.get("captured", ""),
             "page_url": page,
             "summary_note": "Every creative on the line, shot in context on a live newsweek.com article.",
