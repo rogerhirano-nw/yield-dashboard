@@ -142,7 +142,7 @@ export function TabView({ name }: { name: string }) {
         <button key={k} type="button" className={data.sub === k ? "on" : ""} onClick={() => { const q = new URLSearchParams(); q.set("sub", k); setSearch(""); setParams(q); }}>{l}</button>))}</nav>}
       <div className="toolbar">
         <div className="tb-left">
-          {data.date && <label className="sel inline"><span>Date range</span>
+          {data.date && <label className="sel inline date-pill"><span>Date range</span>
             <select value={data.date.preset} onChange={(e) => set("preset", [e.target.value])}>{data.date.presets.map((p) => <option key={p}>{p}</option>)}</select></label>}
           {data.date?.preset === "Custom" && <>
             <input type="date" min={data.date.min} max={data.date.max} value={params.get("start") || data.date.start} onChange={(e) => set("start", [e.target.value])} />
@@ -159,10 +159,11 @@ export function TabView({ name }: { name: string }) {
       {data.note && <p className="tv-note">{data.note}</p>}
       {data.alerts.map((a, i) => (<div key={i} className={`banner sev-${a.sev}`}>{a.text}
         {a.table && <details className="alert-more"><summary>View deals</summary><DataTable t={a.table} /></details>}</div>))}
-      {(data.charts.length > 0 || data.side_tables) && <div className="tv-charts">
-        {data.charts.map((c) => <ChartBox key={c.title} c={c} />)}
-        {data.side_tables?.map((t) => <div key={t.title} className="chart"><div className="chart-h">{t.title}</div><DataTable t={t} /></div>)}
+      {(data.charts.some((c) => !c.wide) || data.side_tables) && <div className="tv-charts">
+        {data.charts.filter((c) => !c.wide).map((c) => <ChartBox key={c.title} c={c} />)}
+        {data.side_tables?.map((t) => <div key={t.title} className="chart"><div className="chart-h">{t.title}</div><DataTable t={{ ...t, title: "" }} /></div>)}
       </div>}
+      {data.charts.filter((c) => c.wide).map((c) => <ChartBox key={c.title} c={c} />)}
       {data.tables.map((t, i) => <DataTable key={t.title || i} t={t} csv={i === 0 && !data.subtabs ? csv : undefined} />)}
     </main>
   );

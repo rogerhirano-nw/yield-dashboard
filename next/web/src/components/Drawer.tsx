@@ -8,6 +8,10 @@ function banner(r: Row, target: number) {
   if (!isNum(p)) return null;
   const crit = target * 0.75, low = target * 0.9, high = target * 1.1;
   if (r.line_item_type === "SPONSORSHIP") return ["sev-ok", "✓ Sponsorship", "Pacing is 100% by definition for sponsorship lines."];
+  // GAM's pace is cumulative, so the first days of a flight swing wildly:
+  // call it ramp-up, not a crisis, until a few days are in.
+  const day = r.start_date ? Math.max(Math.round((Date.now() - +new Date(r.start_date + "T12:00:00")) / 864e5), 0) : null;  // same count as "day N of M"
+  if (p < low && day !== null && day <= 3) return ["sev-amber", "◔ Ramping up", `${p.toFixed(1)}% pacing on day ${day} of the flight. Too early to judge.`];
   if (p < crit) return ["sev-red", "⚠ Pacing critical", `${p.toFixed(1)}% pacing. Delivery well below expected.`];
   if (p < low) return ["sev-amber", "⚠ Underpacing", `${p.toFixed(1)}% pacing. Tracking behind expected pace.`];
   if (p <= high) return ["sev-ok", "✓ On track", `${p.toFixed(1)}% pacing.`];

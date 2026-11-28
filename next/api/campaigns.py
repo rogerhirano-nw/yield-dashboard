@@ -190,8 +190,12 @@ def _build(st: Store) -> pd.DataFrame:
     df["remaining"] = (goal - lt).clip(lower=0).where(goal.notna() & lt.notna())
     df["progress"] = (lt / goal).clip(upper=1.0).where(goal > 0)
     t = pd.Timestamp(today_et())  # dashboard.py passes a Timestamp
-    df["pacing_prior"] = [dl.prior_pacing(g, l, d1, s, e, t) for g, l, d1, s, e in zip(
-        goal, lt, df["impressions_1d"], df["start_date"], df["end_date"])]
+    # Sponsorship goals are a share of voice, not impressions, and GAM reports
+    # their pace as 100% by definition — a "prior pace" from them is nonsense
+    # (it produced Δ of 4,251,510pp), so they get none.
+    sponsor = df.get("line_item_type", pd.Series("", index=df.index)).astype(str).str.upper() == "SPONSORSHIP"
+    df["pacing_prior"] = [None if sp else dl.prior_pacing(g, l, d1, s, e, t) for sp, g, l, d1, s, e in zip(
+        sponsor, goal, lt, df["impressions_1d"], df["start_date"], df["end_date"])]
 
     target = float(cfg.get("pacing_target_pct", 100.0))
     bench = cfg.get("benchmarks_by_format", {}) or {}
@@ -343,7 +347,7 @@ def _kpis(v: pd.DataFrame, st: Store, cfg: dict) -> list[dict]:
         tile("impressions", "Impressions", li, _series_sum(v, "impressions"), "pct", sub="vs 7-day avg"),
         tile("viewability", "Viewability", (lv / lm * 100) if lm and lv is not None else None,
              _ratio_series(v, "viewable_imps", "measurable_imps"), "pp", vb, f"target {vb:g}%"),
-        tile("attention", "Attention", dv.get("attn_mean"), dv["attn_by_date"] or None, "pp", 100, "target 100"),
+        tile("attention", "Attention", dv.get("attn_mean"), dv["attn_by_date"] or None, "pts", 100, "target 100"),
         tile("sivt", "SIVT", ivt.get("sivt_now"), ivt.get("sivt"), "pp", 1.0, "target ≤1%", invert=True),
         tile("givt", "GIVT", ivt.get("givt_now"), ivt.get("givt"), "pp", 1.0, "target ≤1%", invert=True),
         tile("vcr", "VCR", ((vcmp / vs * 100) if vs else None) if len(vids) else None,
@@ -468,6 +472,10 @@ def campaigns(seller: str = "All", advertiser: list[str] = Query([]), format: li
         "team": sorted(df["team"].dropna().unique()),
         "manager": sorted({a for a in am_by_name.values() if a}) + (["Unassigned"] if has_unmapped else []),
     }
+    # #N badges count the rows actually listed (after filters and triage), so
+    # they never skip numbers for lines the filters hide.
+    shown = shown.assign(ordinal=dl.order_ordinals(
+        shown["order_id"].where(shown["order_id"].notna() & (shown["order_id"] != ""), shown["order_name"])))
     cols = [c for c in ROW_FIELDS if c in shown]
     rows = [{k: _clean(x) for k, x in zip(cols, rec)} for rec in shown[cols].itertuples(index=False, name=None)]
     pulled = df["_pulled_at"].max() if "_pulled_at" in df else None

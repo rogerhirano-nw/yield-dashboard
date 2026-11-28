@@ -11,27 +11,23 @@ import { Tools } from "./components/Tools";
 import { Config } from "./components/Config";
 import { PmpSection, pmpFromUrl, pmpToQuery, type PmpFilters, type PmpResponse } from "./components/Pmp";
 
-// Views not ported yet open the current (Streamlit) dashboard.
-const OLD = "https://adops.azurewebsites.net";
-const PORTED = new Set(["campaigns", "site", "dsp", "magnite", "pubmatic", "opensincera", "tools", "configure"]);
-const TITLES: Record<string, string> = { campaigns: "Overall performance", site: "By site / size", dsp: "By DSP",
-  magnite: "Magnite deals", pubmatic: "Pubmatic deals", opensincera: "OpenSincera", tools: "Tools", configure: "Configure" };
 const TABS: [string, string][] = [
   ["campaigns", "Campaigns"], ["site", "By site / size"], ["dsp", "By DSP"], ["magnite", "Magnite deals"],
-  ["pubmatic", "Pubmatic deals"], ["opensincera", "OpenSincera"], ["tools", "Tools"], ["configure", "⚙ Configure"],
+  ["pubmatic", "Pubmatic deals"], ["opensincera", "OpenSincera"], ["tools", "Tools"], ["configure", "Configure"],
 ];
+const VIEWS = new Set(TABS.map(([k]) => k));
+const TITLE = Object.fromEntries(TABS);
 
 function Shell({ view, children }: { view: string; children: React.ReactNode }) {
   return (
     <div className="app">
       <header className="mast">
-        <div className="eyebrow red">Yield &amp; pacing</div>
-        <h1>{TITLES[view] ?? "Overall performance"}</h1>
-        <div className="clock">{new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" })} ET</div>
+        <div className="eyebrow red">Newsweek AdOps</div>
+        <h1>{TITLE[view] ?? "Campaigns"}</h1>
       </header>
       <nav className="tabs">
         {TABS.map(([k, l]) => (
-          <a key={k} className={"tab" + (k === view ? " on" : "")} href={PORTED.has(k) ? (k === "campaigns" ? "?" : `?view=${k}`) : `${OLD}/?view=${k}`}>{l}</a>))}
+          <a key={k} className={"tab" + (k === view ? " on" : "")} href={k === "campaigns" ? "?" : `?view=${k}`}>{l}</a>))}
       </nav>
       {children}
     </div>
@@ -42,7 +38,7 @@ export default function App() {
   const view = new URLSearchParams(window.location.search).get("view") || "campaigns";
   if (view === "tools") return <Shell view="tools"><Tools /></Shell>;
   if (view === "configure") return <Shell view="configure"><Config /></Shell>;
-  if (view !== "campaigns" && PORTED.has(view)) return <Shell view={view}><TabView name={view} /></Shell>;
+  if (view !== "campaigns" && VIEWS.has(view)) return <Shell view={view}><TabView name={view} /></Shell>;
   return <Shell view="campaigns"><Campaigns /></Shell>;
 }
 
@@ -107,8 +103,7 @@ function Campaigns() {
             <h2>Direct campaigns <small>
               · {f.triage ? `${TRIAGE_LABEL[f.triage]} · ${rows.length} of ${data.total}` : rows.length} line item{rows.length === 1 ? "" : "s"} · sorted A–Z
               {pages > 1 ? ` · page ${Math.min(f.page, pages - 1) + 1}/${pages}` : ""}</small></h2>
-            <div className="legend"><span className="lg crit" />under <span className="lg warn" />off-target <span className="lg ok" />healthy <span>— = N/A</span></div>
-            {rows.length ? <DirectTable rows={rows} page={f.page} onPage={(p) => update({ ...f, page: p })} target={data.pacing_target} networkId={data.gam_network_id} />
+            {rows.length ? <DirectTable lead={<div className="legend"><span className="lg crit" />under <span className="lg warn" />off-target <span className="lg ok" />healthy <span>— = N/A</span></div>} rows={rows} page={f.page} onPage={(p) => update({ ...f, page: p })} target={data.pacing_target} networkId={data.gam_network_id} />
               : <div className="empty">No campaigns found for the selected filters.</div>}
           </section>
           {pmp && <PmpSection data={pmp} f={pf} onChange={updatePmp} />}

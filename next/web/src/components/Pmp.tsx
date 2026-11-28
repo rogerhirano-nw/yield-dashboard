@@ -20,7 +20,7 @@ interface Sig { momentum: { deal: string; name: string; prior: number; recent: n
 export interface PmpResponse {
   rows: PmpRow[]; count: number; hidden: number; has_data: boolean; applied_deal_type: string[];
   kpis: { revenue: number; impressions: number; ecpm: number | null; count: number; direct_rev: number | null; direct_ecpm: number | null; below_floor: number; mix: Record<string, number> };
-  banner: { n: number; code: string; name: string; ecpm: number; floor: number; gap: number; impressions: number | null } | null;
+  banner: { n: number; left: number; code: string; name: string; ecpm: number; floor: number; impressions: number; worst_left: number } | null;
   options: { deal_type: string[]; ssp: string[]; dsp: string[]; format: string[]; source: string[]; team: string[] };
   signals: Sig;
 }
@@ -60,7 +60,6 @@ function Ecpm({ r, gap = true }: { r: PmpRow; gap?: boolean }) {
   return (<><span className={r.band === "below" ? "pill pill-red" : "pill pill-amber"}>{t}</span>
     {gap && <div className={`gap ${r.band === "below" ? "crit" : "warn"}`}>${(r.floor - r.eCPM).toFixed(2)} below floor</div>}</>);
 }
-const shortSeller = (s: string | null) => { if (!s) return null; const w = s.split(/\s+/); return w.length >= 2 ? `${w[0][0]}. ${w[w.length - 1]}` : s; };
 const band = (b: string | null) => (b === "red" ? "pill pill-red" : b === "amber" ? "pill pill-amber" : "");
 const ivt = (v: number | null, b: string | null) => !isNum(v) ? "—" : b === "red" || b === "amber" ? `${v.toFixed(1)}%` : v === 0 ? "0%" : `${v.toFixed(2)}%`;
 
@@ -196,8 +195,8 @@ export function PmpSection({ data, f, onChange }: { data: PmpResponse; f: PmpFil
       <h2>PMP deals</h2>
       <PmpFilterBar f={f} opts={data.options} applied={data.applied_deal_type} onChange={onChange} />
       {!data.has_data ? <div className="empty">No PMP deal data found. Run a data refresh to populate.</div> : <>
-        {data.banner && <div className="banner sev-amber"><b>⚠ {data.banner.n} {data.banner.code} deal{data.banner.n > 1 ? "s" : ""} below floor eCPM</b>
-          <div>Worst: {data.banner.name} · ${data.banner.ecpm.toFixed(2)} vs ${data.banner.floor.toFixed(2)} floor{data.banner.gap > 0 && isNum(data.banner.impressions) ? ` — leaving ~$${data.banner.gap.toFixed(2)} CPM on the table across ${cnt(data.banner.impressions)} imps` : ""}</div></div>}
+        {data.banner && <div className="banner sev-amber"><b>⚠ {data.banner.n} delivering deal{data.banner.n > 1 ? "s" : ""} below floor · ~${Math.round(data.banner.left).toLocaleString("en-US")} left on the table</b>
+          <div>Biggest: {data.banner.name}{data.banner.code ? ` (${data.banner.code})` : ""} · ${data.banner.ecpm.toFixed(2)} eCPM vs ${data.banner.floor.toFixed(2)} floor on {cnt(data.banner.impressions)} impressions (~${Math.round(data.banner.worst_left).toLocaleString("en-US")})</div></div>}
         <div className="kpi-row kpi-row--pmp">
           <div className="tile"><div className="tile-label">Revenue</div><div className="tile-value">{money(k.revenue)}</div>{k.direct_rev ? <div className="tile-sub">vs ${(k.direct_rev / 1000).toLocaleString("en-US", { maximumFractionDigits: 1, minimumFractionDigits: 1 })}K direct</div> : null}</div>
           <div className="tile"><div className="tile-label">Paid impressions</div><div className="tile-value">{cnt(k.impressions)}</div>{k.count > 0 && <div className="tile-sub">across {k.count.toLocaleString("en-US")} active deals</div>}</div>
@@ -223,7 +222,7 @@ export function PmpSection({ data, f, onChange }: { data: PmpResponse; f: PmpFil
                 <div className="num"><span className={band(r.attention_band)}>{isNum(r.attention) ? r.attention.toFixed(0) : "—"}</span></div>
                 <div className="num"><span className={band(r.sivt_band)}>{ivt(r.sivt, r.sivt_band)}</span></div>
                 <div className="num"><span className={band(r.givt_band)}>{ivt(r.givt, r.givt_band)}</span></div>
-                <div className="seller">{shortSeller(r.Seller) || <span className="seller-prog">—</span>}</div>
+                <div className="seller">{r.Seller || <span className="seller-prog">—</span>}</div>
                 <div className="mcard">
                   <div className="m-name">{r.name}<div className="li-sub">{r.DSP || "—"} · {r.SSP || "—"} · {r.Format || "—"}</div>
                     {r.spark && r.spark.reduce((a, b) => a + b, 0) > 0 && <><Spark values={r.spark} /><span className="m-cap">revenue 7d</span></>}</div>
