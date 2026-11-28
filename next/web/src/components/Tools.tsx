@@ -189,7 +189,7 @@ function Tag() {
       <label className="sel inline"><span>Year</span><select value={d.year} onChange={(e) => setYear(Number(e.target.value))}>{d.years.map((y) => <option key={y}>{y}</option>)}</select></label>
       {d.deck ? <div className="run"><div><b>Latest deck</b><small> built {new Date(d.deck.created_at).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" })}</small><div className="muted">{d.deck.note}</div></div><div /><div><a className="dl" href={`/api/tools/file/${d.deck.id}`}>⬇ {d.deck.file_name}</a></div></div>
         : <div className="banner sev-info">No {d.year} deck built yet. Press Rebuild deck below.</div>}
-      {d.gam && <div className="run"><div><b>GAM columns for the DV-GAM workbook</b><small> {d.gam.note}</small></div><div /><div><a className="dl" href={`/api/tools/file/${d.gam.id}`}>⬇ {d.gam.file_name}</a></div></div>}
+      {d.gam && <div className="run"><div><b>DV-GA + DV-GAM workbooks</b><small> {d.gam.note}</small></div><div /><div><a className="dl" href={`/api/tools/file/${d.gam.id}`}>⬇ {d.gam.file_name}</a></div></div>}
       <h3>Monthly numbers</h3>
       <div className="dt-wrap"><table className="dt edit"><thead><tr><th>Month</th>{TAG_COLS.map(([, l]) => <th key={l} className="r">{l}</th>)}</tr></thead>
         <tbody>{rows.map((r, i) => (<tr key={String(r.month)}><td>{r.label}</td>{TAG_COLS.map(([k]) => (
