@@ -74,6 +74,7 @@ function DataTable({ t, csv }: { t: Table; csv?: string }) {
   const slice = rows.slice(page * PER, page * PER + PER);
   const body = (
     <>
+      {t.note && <p className="tv-note">{t.note}</p>}
       <div className="dt-wrap"><table className="dt">
         <thead><tr>{t.columns.map((c) => (
           <th key={c.key} className={["int", "money", "money2", "pct1", "num1", "num2", "num3"].includes(c.fmt) ? "r" : ""}
