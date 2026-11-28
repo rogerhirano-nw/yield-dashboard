@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { Band, Row } from "../api";
 import { dash, deltaChip, ivt, isNum, money0, pct } from "../format";
 import { Drawer } from "./Drawer";
@@ -41,7 +41,7 @@ function Rate({ v, band, prior, dp = 1, target, showGap = false }: {
 function Attention({ v, band, prior }: { v: number | null; band: Band; prior: number | null }) {
   if (!isNum(v)) return <span className="muted">{dash}</span>;
   return (<><span className={band === "red" ? "pill pill-red" : band === "amber" ? "pill pill-amber" : ""}>{v.toFixed(0)}</span>
-    {isNum(prior) && <Delta d={v - prior} unit="pp" />}</>);
+    {isNum(prior) && <Delta d={v - prior} unit=" pts" />}</>);
 }
 
 function Ivt({ v, band, prior }: { v: number | null; band: Band; prior: number | null }) {
@@ -60,28 +60,34 @@ function Progress({ p, band }: { p: number | null; band: Band }) {
     <span>{w.toFixed(0)}%</span></div>);
 }
 
+const md = (d: string | null) => (d ? new Date(d + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "");
+
 function subtitle(r: Row) {
-  const f = r.ad_format || dash;
-  return isNum(r.cpm_rate) ? `${f} · $${+r.cpm_rate.toPrecision(6)} CPM` : f;
+  // Format · CPM · flight: the flight is what tells sibling lines of one
+  // campaign apart when the name, format and CPM all match.
+  const bits = [r.ad_format || dash];
+  if (isNum(r.cpm_rate)) bits.push(`$${+r.cpm_rate.toPrecision(6)} CPM`);
+  if (r.start_date && r.end_date) bits.push(`${md(r.start_date)} – ${md(r.end_date)}`);
+  return bits.join(" · ");
 }
 
-export function DirectTable({ rows, page, onPage, target, networkId }: {
-  rows: Row[]; page: number; onPage: (p: number) => void; target: number; networkId: string;
+export function DirectTable({ rows, page, onPage, target, networkId, lead }: {
+  rows: Row[]; page: number; onPage: (p: number) => void; target: number; networkId: string; lead?: ReactNode;
 }) {
   const [open, setOpen] = useState<string | null>(null);
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const cur = Math.min(Math.max(page, 0), pages - 1);
   const slice = rows.slice(cur * PAGE_SIZE, cur * PAGE_SIZE + PAGE_SIZE);
   const pager = (top: boolean) => pages > 1 && (
-    <div className="pager">
+    <div className={"pager" + (top ? " pager--top" : "")}>
       <button type="button" disabled={cur === 0} onClick={() => onPage(cur - 1)} aria-label="Previous page">‹</button>
-      <div><b>Page {cur + 1} of {pages}</b>{top && <small>{slice.length} of {rows.length} shown</small>}</div>
+      <div><b>Page {cur + 1} of {pages}</b>{top ? <small>{slice.length} of {rows.length}</small> : <small>{slice.length} of {rows.length} shown</small>}</div>
       <button type="button" disabled={cur >= pages - 1} onClick={() => onPage(cur + 1)} aria-label="Next page">›</button>
     </div>
   );
   return (
     <>
-      {pager(true)}
+      <div className="tbl-head">{lead}{pager(true)}</div>
       <div className="tbl" role="table">
         <div className="tr th" role="row">
           {["Line item", "Revenue", "Delivered", "Pace", "Viewable", "Attention", "SIVT", "GIVT", "CTR", "VCR", "Seller", "Progress"]

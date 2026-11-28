@@ -1047,7 +1047,7 @@ def test_trend_delta():
     from dashboard_logic import trend_delta
     # pct: latest vs mean of prior. [40,42,41,45,47,46,52] → base 43.5, +19.5%.
     r = trend_delta([40, 42, 41, 45, 47, 46, 52], "pct")
-    assert r["cls"] == "up" and r["text"] == "▲ 19.5%" and r["basis"] == "vs 7-day avg"
+    assert r["cls"] == "up" and r["text"] == "▲ 19.5%" and r["basis"] == "yesterday vs prior days"
     # pp: no basis (tile shows its target instead).
     r = trend_delta([60.0, 62.0, 64.0], "pp")
     assert r["text"] == "▲ 3.0pp" and r["cls"] == "up" and r["basis"] is None
@@ -1271,3 +1271,40 @@ def test_taxonomy_name_cleans_and_flags():
     _, p = dl.taxonomy_name(_tax(seller="b robinson", team="USA"))
     assert any(x.startswith("Seller") for x in p) and any(x.startswith("Team") for x in p)
     assert dl.taxonomy_name(_tax(geo="EMEA"))[1] == []
+
+
+def test_trend_delta_points_for_an_index():
+    from dashboard_logic import trend_delta
+    r = trend_delta([139, 140, 138, 132], "pts")
+    assert r["text"] == "▼ 7.0 pts" and r["basis"] is None
+
+
+def test_order_ordinals():
+    from dashboard_logic import order_ordinals
+    # numbered within the rows shown, no gaps; lone rows of an order get no badge
+    assert order_ordinals(["A", "A", "B", "A", "C", "C"]) == [1, 2, None, 3, 1, 2]
+    assert order_ordinals(["A"]) == [None]
+    assert order_ordinals([None, None]) == [None, None]
+
+
+def test_floor_breach_summary():
+    from dashboard_logic import floor_breach_summary
+    rows = [
+        {"name": "no delivery", "ecpm": 0.0, "floor": 18.0, "impressions": 0},      # can't be worst
+        {"name": "small gap big volume", "ecpm": 4.5, "floor": 5.0, "impressions": 400_000},  # $200 left
+        {"name": "big gap small volume", "ecpm": 2.0, "floor": 12.0, "impressions": 5_000},   # $50 left
+        {"name": "above floor", "ecpm": 9.0, "floor": 5.0, "impressions": 10_000},
+        {"name": "no floor", "ecpm": 1.0, "floor": None, "impressions": 10_000},
+    ]
+    s = floor_breach_summary(rows)
+    assert s["n"] == 2 and round(s["left"], 2) == 250.0
+    assert s["worst"]["name"] == "small gap big volume" and round(s["worst"]["left"], 2) == 200.0
+    assert floor_breach_summary([rows[0], rows[3]]) is None
+
+
+def test_pmp_deal_display_name_drops_a_pasted_deal_name():
+    from dashboard_logic import pmp_deal_display_name
+    # GAM typo seen 2026-11: a deal whose campaign token is another deal's whole name
+    n = ("Newsweek_PD_Multi_ADX_BidSwitch_NA_NA_Multiple_Newsweek-PD-Multi-GAM-Bidswitch-Mediaforce-"
+         "Comparisons.org-NA-NA-Finance-US-Display-$7-Team-USA-BKaretny")
+    assert pmp_deal_display_name(n)[0] == "Multiple"

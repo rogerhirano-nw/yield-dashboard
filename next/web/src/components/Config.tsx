@@ -67,7 +67,7 @@ export function Config() {
     .catch((e) => setMsg(["red", `Couldn't save: ${e.message}`]));
   return (
     <main className="tabview config">
-      <p>Settings are shared with the old dashboard (Postgres <code>dashboard_settings</code>). Changes are kept here until you press <b>Save changes</b>; the previous version is kept as a backup.
+      <p>Settings live in Postgres (<code>dashboard_settings</code>) and every view reads them. Changes are kept here until you press <b>Save changes</b>; the previous version is kept as a backup.
         {d.updated_at && <> Last saved {new Date(d.updated_at).toLocaleString("en-US", { timeZone: "America/New_York" })} ET.</>}</p>
       <div className="savebar">
         <button type="button" className="btn-primary" disabled={!n || bad.size > 0} onClick={save}>Save changes{n ? ` (${n})` : ""}</button>

@@ -126,8 +126,7 @@ def site(q: Q, cfg):
             elif pct >= 10:
                 alerts.append({"sev": "ok", "text": f"Revenue up {pct:.1f}% vs prior week (${r7:,.0f} vs ${p7:,.0f})"})
     daily = v.groupby("date")["publisher_gross_revenue"].sum()
-    funnel = pd.Series({"Ad requests": v["ad_requests"].sum(), "Bid requests": v["bid_requests"].sum(),
-                        "Impressions": v["impressions"].sum()})
+    ad_req, bid_req, imps = (float(v[c].sum()) for c in ("ad_requests", "bid_requests", "impressions"))
     return {
         "updated": _pulled(raw), "date": meta,
         "filters": [{"key": "site", "label": "Sites", "options": _opts(df, "site"), "selected": q.multi("site")},
@@ -135,11 +134,14 @@ def site(q: Q, cfg):
                     {"key": "device", "label": "Device types", "options": _opts(df, "device_type_name_v1"), "selected": q.multi("device")}],
         "metrics": [{"label": "Ad requests", "value": v["ad_requests"].sum(), "fmt": "int"},
                     {"label": "Impressions", "value": v["impressions"].sum(), "fmt": "int"},
-                    {"label": "Gross revenue", "value": v["publisher_gross_revenue"].sum(), "fmt": "money2"}],
+                    {"label": "Gross revenue", "value": v["publisher_gross_revenue"].sum(), "fmt": "money2"},
+                    {"label": "Fill rate", "value": (imps / ad_req * 100) if ad_req else None, "fmt": "pct1",
+                     "sub": "impressions ÷ ad requests"},
+                    {"label": "Bid requests per ad request", "value": (bid_req / ad_req) if ad_req else None, "fmt": "num1",
+                     "sub": "how widely each request is auctioned"}],
         "alerts": alerts,
         "charts": [{"title": "Daily revenue", "kind": "line", "fmt": "money", "wide": True,
-                    "points": [[d.isoformat(), float(x)] for d, x in daily.items()]},
-                   {"title": "Bid funnel", "kind": "bar", "fmt": "int", "points": [[k, float(x)] for k, x in funnel.items()]}],
+                    "points": [[d.isoformat(), float(x)] for d, x in daily.items()]}],
         "tables": [_table(v, [("date", "Date", "date"), ("site", "Site", ""), ("size", "Size", ""),
                               ("device_type_name_v1", "Device", ""), ("ad_requests", "Ad requests", "int"),
                               ("bid_requests", "Bid requests", "int"), ("bid_responses", "Bid responses", "int"),
@@ -161,9 +163,14 @@ def dsp(q: Q, cfg):
     alerts = []
     if len(v):
         win = v.groupby("partner")["win_rate"].mean()
-        low = win[win < 10].sort_values()
+        low = win[win < 10]
         if not low.empty:
-            alerts.append({"sev": "amber", "text": "Low win rate (<10%): " + ", ".join(f"{p} ({x:.1f}%)" for p, x in low.items())})
+            rev = v.groupby("partner")["publisher_gross_revenue"].sum()
+            top = rev.reindex(low.index).fillna(0).sort_values(ascending=False)
+            top = [f"{p} ({low[p]:.1f}%)" for p in top.index[:5] if top[p] > 0]
+            alerts.append({"sev": "amber", "text": f"{len(low)} of {len(win)} DSPs win under 10% of their auctions"
+                           + (f" — biggest earners among them: {', '.join(top)}." if top else ".")
+                           + " See “DSPs to watch” for the ones with revenue."})
     top = v.groupby("partner")["publisher_gross_revenue"].sum().nlargest(10).sort_values(ascending=True)
     summ = (v.groupby("partner").agg(revenue=("publisher_gross_revenue", "sum"), win_rate=("win_rate", "mean"))
             .query("revenue > 0").sort_values("revenue", ascending=False).head(20))
@@ -227,6 +234,7 @@ def magnite(q: Q, cfg):
                            "table": {"columns": [{"key": "Deal", "label": "Deal", "fmt": ""}, {"key": "Seller", "label": "Seller", "fmt": ""},
                                                  {"key": "Days", "label": "Days with 0 impr.", "fmt": "int"}, {"key": "Status", "label": "Status", "fmt": ""}],
                                      "rows": rows, "total": len(rows)}})
+    v = v.assign(deal_name=v["deal"].map(lambda d: d if d == "Open Market" else dl.pmp_deal_display_name(d)[0]))
     deals = v[v["revenue_source"] == "Deal"]
     t = v.sort_values("publisher_gross_revenue", ascending=False).copy()
     t["_band"] = _ecpm_band(t)
@@ -241,13 +249,14 @@ def magnite(q: Q, cfg):
                     {"label": "Net revenue", "value": v["seller_net_revenue"].sum(), "fmt": "money2"}],
         "alerts": alerts,
         "charts": [_hbar(v.groupby("revenue_source")["publisher_gross_revenue"].sum().sort_values(), "Revenue by source"),
-                   _hbar(deals.groupby("deal")["publisher_gross_revenue"].sum().nlargest(10).sort_values(), "Top 10 deals by revenue"),
+                   _hbar(deals.groupby("deal_name")["publisher_gross_revenue"].sum().nlargest(10).sort_values(), "Top 10 deals by revenue"),
                    _hbar(deals.groupby("seller_ae")["publisher_gross_revenue"].sum().sort_values(), "Revenue by Seller")],
-        "tables": [_table(t, [("date", "Date", "date"), ("deal", "Marketplace Deal Name", ""), ("revenue_source", "Revenue Source", ""),
+        "tables": [_table(t, [("date", "Date", "date"), ("deal_name", "Deal", ""), ("revenue_source", "Revenue Source", ""),
                               ("partner", "DSP", ""), ("ad_format", "Format", ""), ("bid_requests", "Bid requests", "int"),
                               ("bid_responses", "Bid responses", "int"), ("impressions", "Impressions", "int"),
                               ("paid_impression", "Paid impressions", "int"), ("publisher_gross_revenue", "Gross revenue", "money2"),
-                              ("seller_net_revenue", "Net revenue", "money2"), ("ecpm", "eCPM", "money2")], band_col="_band")],
+                              ("seller_net_revenue", "Net revenue", "money2"), ("ecpm", "eCPM", "money2"),
+                              ("deal", "Marketplace deal name", "")], band_col="_band")],
     }
 
 
@@ -261,6 +270,7 @@ def pubmatic(q: Q, cfg):
         if c not in df:
             df[c] = None
     df["deal_label"] = df["deal"].fillna(df["publisher_deal_id"]).fillna(df["deal_meta_id"].astype(str))
+    df["deal_name"] = df["deal_label"].map(lambda d: dl.pmp_deal_display_name(d)[0])
     fa = cfg.get("format_aliases") or {}
     if "ad_format" in df:
         df["ad_format"] = df["ad_format"].map(lambda f: dl.canonicalize_format(f, fa))
@@ -292,18 +302,21 @@ def pubmatic(q: Q, cfg):
                     {"key": "format", "label": "Format", "options": _opts(df, "ad_format"), "selected": q.multi("format")}],
         "metrics": [{"label": "Paid impressions", "value": v["paid_impressions"].sum(), "fmt": "int"},
                     {"label": "Revenue", "value": v["revenue"].sum(), "fmt": "money2"},
-                    {"label": "Avg eCPM", "value": v["ecpm"].mean() if len(v) else None, "fmt": "money2"},
-                    {"label": "Win rate", "value": v["win_rate"].mean() if len(v) else None, "fmt": "pct1"}],
+                    {"label": "eCPM", "value": (v["revenue"].sum() / v["paid_impressions"].sum() * 1000)
+                     if len(v) and v["paid_impressions"].sum() else None, "fmt": "money2", "sub": "revenue ÷ paid impressions"},
+                    {"label": "Win rate", "value": (v["win_rate"].mean() if len(v) and v["win_rate"].fillna(0).any() else None),
+                     "fmt": "pct1", "sub": None if len(v) and v["win_rate"].fillna(0).any() else "not reported by Pubmatic"}],
         "alerts": alerts,
-        "charts": [_hbar(v.groupby("deal_label")["revenue"].sum().nlargest(10).sort_values(), "Top 10 deals by revenue"),
+        "charts": [_hbar(v.groupby("deal_name")["revenue"].sum().nlargest(10).sort_values(), "Top 10 deals by revenue"),
                    _hbar(v.groupby("dsp")["revenue"].sum().nlargest(10).sort_values(), "Top 10 DSPs by revenue") if "dsp" in v else None,
                    {"title": "Daily revenue trend", "kind": "line", "fmt": "money", "wide": True,
                     "points": [[d.isoformat(), float(x)] for d, x in daily.items()]}],
-        "tables": [_table(t, [("date", "Date", "date"), ("deal_label", "Deal", ""), ("deal", "Deal Name", ""),
+        "tables": [_table(t, [("date", "Date", "date"), ("deal_name", "Deal", ""),
                               ("publisher_deal_id", "Publisher Deal ID", ""), ("dsp", "DSP", ""), ("deal_type", "Deal type", ""),
                               ("ad_format", "Format", ""), ("paid_impressions", "Paid impressions", "int"),
                               ("non_zero_bid_responses", "Bid Responses", "int"), ("total_requests", "Total requests", "int"),
-                              ("revenue", "Revenue", "money2"), ("ecpm", "eCPM", "money2"), ("win_rate", "Win Rate %", "num2")],
+                              ("revenue", "Revenue", "money2"), ("ecpm", "eCPM", "money2"), ("win_rate", "Win Rate %", "num2"),
+                              ("deal_label", "Deal name (Pubmatic)", "")],
                           band_col="_band")],
     }
 

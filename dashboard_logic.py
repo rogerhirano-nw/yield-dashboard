@@ -620,6 +620,8 @@ def pmp_deal_display_name(name):
             return t[i].strip() if len(t) > i and t[i].strip() not in _PMP_NA else ""
 
         adv, camp = _tok(7), _tok(8)
+        if camp.lower().startswith("newsweek-"):  # another deal's whole name pasted in (GAM typo)
+            camp = ""
         if adv and camp.lower().startswith(adv.lower() + "-"):
             camp = camp[len(adv) + 1:]
         if adv or camp:
@@ -1158,6 +1160,8 @@ def trend_delta(values, fmt="pct", invert=False):
         ``"vs 7-day avg"`` (the tile's subtitle when there's no fixed target).
       - ``"pp"``  → percentage-point change, rendered ``"▲ 3.3pp"``; no basis
         (the tile shows its ``target`` instead).
+      - ``"pts"`` → point change on an index (DV Attention, 100 = baseline),
+        rendered ``"▲ 3.3 pts"`` — an index isn't a percentage.
     ``invert``: set True when a RISE is *bad* (SIVT / GIVT) so the good/bad
     color flips — a climb in fraud reads as worsening, a drop reads green.
 
@@ -1179,10 +1183,10 @@ def trend_delta(values, fmt="pct", invert=False):
         if base == 0:
             return None
         d = (latest - base) / abs(base) * 100.0
-        unit, basis = "%", "vs 7-day avg"
+        unit, basis = "%", "yesterday vs prior days"
     else:
         d = latest - base
-        unit, basis = "pp", None
+        unit, basis = (" pts" if fmt == "pts" else "pp"), None
     ad = abs(d)
     if ad < 0.5:
         return {"delta": d, "text": "flat", "cls": "flat", "basis": basis}
@@ -1485,3 +1489,44 @@ def taxonomy_name(values: dict, line_item: bool = False) -> tuple[str, list[str]
     if name.count("_") != len(TAXONOMY_FIELDS) - 1:  # pragma: no cover - clean() guarantees it
         p.append("The name doesn't split into 14 fields.")
     return name, p
+
+
+def order_ordinals(order_keys) -> list:
+    """``#N`` badges for the rows as displayed: 1, 2, … per order, in row order,
+    only when that order has more than one row *in the list given* — so a
+    filtered view never shows gaps (#9, #11, #12 with #10 filtered out) and a
+    lone line of a big order shows no badge. ``None`` = no badge."""
+    keys = list(order_keys)
+    counts: dict = {}
+    for k in keys:
+        counts[k] = counts.get(k, 0) + 1
+    seen: dict = {}
+    out = []
+    for k in keys:
+        if k is None or (isinstance(k, float) and math.isnan(k)) or counts[k] < 2:
+            out.append(None)
+            continue
+        seen[k] = seen.get(k, 0) + 1
+        out.append(seen[k])
+    return out
+
+
+def floor_breach_summary(rows):
+    """The PMP floor-breach banner. ``rows``: dicts with ``ecpm``, ``floor``,
+    ``impressions`` (paid). A breach is a deal that *delivered* below its floor
+    (a deal with no impressions has no eCPM to speak of and costs nothing, so
+    it can't be "worst"). ``left`` = (floor − eCPM) × impressions / 1000, the
+    dollars a floor-priced sale would have added. Worst = most dollars left.
+    Returns None when nothing breaches, else ``{"n", "left", "worst"}`` with
+    ``worst`` the breaching row plus its own ``left``."""
+    hits = []
+    for r in rows:
+        e, f, i = r.get("ecpm"), r.get("floor"), r.get("impressions")
+        if None in (e, f, i) or any(isinstance(x, float) and math.isnan(x) for x in (e, f, i)):
+            continue
+        if i > 0 and e < f:
+            hits.append({**r, "left": (f - e) * i / 1000})
+    if not hits:
+        return None
+    worst = max(hits, key=lambda h: h["left"])
+    return {"n": len(hits), "left": sum(h["left"] for h in hits), "worst": worst}

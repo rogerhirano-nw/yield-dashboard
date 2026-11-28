@@ -431,18 +431,20 @@ def pmp(seller: str = "All", manager: list[str] = Query([]), deal_type: list[str
     d_rev = float(direct["ad_server_cpm_and_cpc_revenue"].sum()) if len(direct) else None
     d_imp = float(direct["lifetime_impressions_delivered"].sum()) if len(direct) else None
     d_ecpm = (d_rev / d_imp * 1000) if d_rev and d_imp else None
-    breach = df[df["floor"].notna() & df["eCPM"].notna() & (df["eCPM"] < df["floor"])]
+    summ = dl.floor_breach_summary(
+        [{"deal": d, "type": t, "ecpm": e, "floor": f, "impressions": i} for d, t, e, f, i in zip(
+            df["Deal"], df["Deal Type"], df["eCPM"], df["floor"], df["Paid Impressions"])])
     mix = df["Deal Type"].map({v: k for k, v in (cfg.get("deal_type_codes") or {}).items()}).value_counts()
     kpis = {"revenue": rev, "impressions": imp, "ecpm": (rev / imp * 1000) if imp else None, "count": int(len(df)),
-            "direct_rev": d_rev, "direct_ecpm": d_ecpm, "below_floor": int(len(breach)),
+            "direct_rev": d_rev, "direct_ecpm": d_ecpm, "below_floor": summ["n"] if summ else 0,
             "mix": {k: int(mix.get(k, 0)) for k in ("PG", "PD", "PA", "PMP") if mix.get(k, 0)}}
     banner = None
-    if len(breach):
-        w = breach.loc[(breach["floor"] - breach["eCPM"]).idxmax()]
-        code = {v: k for k, v in (cfg.get("deal_type_codes") or {}).items()}.get(w["Deal Type"], "")
-        banner = {"n": int(len(breach)), "code": code, "name": dl.pmp_deal_display_name(w["Deal"])[0],
-                  "ecpm": w["eCPM"], "floor": w["floor"], "gap": max(w["floor"] - w["eCPM"], 0),
-                  "impressions": w["Paid Impressions"]}
+    if summ:
+        w = summ["worst"]
+        code = {v: k for k, v in (cfg.get("deal_type_codes") or {}).items()}.get(w["type"], "")
+        banner = {"n": summ["n"], "left": summ["left"], "code": code,
+                  "name": dl.pmp_deal_display_name(w["deal"])[0], "ecpm": w["ecpm"], "floor": w["floor"],
+                  "impressions": w["impressions"], "worst_left": w["left"]}
 
     dv = cmp._dv(st)
     table = df if low_rev else df[df["Revenue"].fillna(0) >= LOW_REV]
