@@ -32,7 +32,7 @@ def _boot() -> None:
 @app.get("/api/health")
 def health():
     s = store()
-    return {"ok": True, "version": s.version, "tables": len(s.frames),
+    return {"ok": True, "version": s.version, "tables": len(s.frames), "warm_seconds": s.warm_seconds,
             "loaded_at": s.loaded_at, "age_s": round(time.time() - s.loaded_at) if s.loaded_at else None}
 
 
