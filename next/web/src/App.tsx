@@ -6,6 +6,7 @@ import { Flights } from "./components/Flights";
 import { KpiStrip } from "./components/KpiStrip";
 import { TRIAGE_LABEL, Triage } from "./components/Triage";
 import { ago } from "./format";
+import { PmpSection, pmpFromUrl, pmpToQuery, type PmpFilters, type PmpResponse } from "./components/Pmp";
 
 // Views not ported yet open the current (Streamlit) dashboard.
 const OLD = "https://adops.azurewebsites.net";
@@ -19,12 +20,31 @@ export default function App() {
   const [data, setData] = useState<CampaignsResponse | null>(null);
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
+  const [pf, setPf] = useState<PmpFilters>(() => pmpFromUrl(new URLSearchParams(window.location.search)));
+  const [pmp, setPmp] = useState<PmpResponse | null>(null);
 
-  const update = useCallback((next: Filters) => {
-    setF(next);
-    const q = filtersToQuery(next);
-    window.history.replaceState(null, "", q ? `?${q}` : window.location.pathname);
+  const writeUrl = useCallback((d: Filters, p: PmpFilters) => {
+    const q = new URLSearchParams(filtersToQuery(d));
+    pmpToQuery(p, q);
+    const s = q.toString();
+    window.history.replaceState(null, "", s ? `?${s}` : window.location.pathname);
   }, []);
+  const update = useCallback((next: Filters) => { setF(next); writeUrl(next, pf); }, [pf, writeUrl]);
+  const updatePmp = useCallback((next: PmpFilters) => { setPf(next); writeUrl(f, next); }, [f, writeUrl]);
+
+  useEffect(() => {
+    let live = true;
+    const q = new URLSearchParams();
+    if (f.seller !== "All") q.set("seller", f.seller);
+    f.manager.forEach((m) => q.append("manager", m));
+    f.advertiser.forEach((m) => q.append("advertiser", m));
+    if (f.status !== null) { if (!f.status.length) q.append("status", ""); f.status.forEach((s) => q.append("status", s)); }
+    pmpToQuery(pf, q, true);
+    fetch(`/api/pmp?${q}`).then((r) => r.json()).then((d) => live && setPmp(d)).catch(() => {});
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [f.seller, f.manager.join("|"), f.advertiser.join("|"), (f.status ?? ["<d>"]).join("|"),
+      (pf.deal_type ?? ["<d>"]).join("|"), pf.ssp.join("|"), pf.dsp.join("|"), pf.format.join("|"), pf.source.join("|"), pf.team.join("|"), pf.low_rev]);
 
   useEffect(() => {
     let live = true;
@@ -70,6 +90,7 @@ export default function App() {
             {rows.length ? <DirectTable rows={rows} page={f.page} onPage={(p) => update({ ...f, page: p })} target={data.pacing_target} networkId={data.gam_network_id} />
               : <div className="empty">No campaigns found for the selected filters.</div>}
           </section>
+          {pmp && <PmpSection data={pmp} f={pf} onChange={updatePmp} />}
         </main>
       )}
     </div>
