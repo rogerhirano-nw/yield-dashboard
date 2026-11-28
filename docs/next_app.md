@@ -86,3 +86,14 @@ Clear-cache button. Writes need the same CSRF header as Tools.
 startup command is uvicorn; rollback command in `docs/azure_dashboard.md`).
 `adops-next` stays as a staging copy (`deploy_next.yml`). `dashboard.py` is no
 longer served; delete it once the new app has run clean for a while.
+
+## Response cache (2026-11-28)
+Read-only `GET /api/*` responses are cached per published snapshot, keyed by
+(ET date, path, sorted query) — `main.py` `_cache_and_headers`. A refresh or a
+settings save publishes a new snapshot, which starts with an empty cache, so a
+cached answer is never older than the data. Not cached: `/api/health`,
+`/api/tools/*` and `/api/settings` (they read Postgres or GitHub live).
+After each publish the app requests its own landing views (`_PREWARM`:
+`/api/campaigns`, `/api/pmp`, `/api/meta`) so the first visitor hits the cache.
+Responses carry `X-Cache: hit|miss`. Vite's hashed `/assets/*` are served
+`immutable` (cached for a year); `index.html` is `no-cache`.
