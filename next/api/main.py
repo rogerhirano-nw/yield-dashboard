@@ -166,12 +166,19 @@ def _prewarm() -> None:
     import requests
     port = os.environ.get("PORT") or os.environ.get("WEBSITES_PORT") or "8000"
     for u in _PREWARM:
-        try:
-            t = time.time()
-            r = requests.get(f"http://127.0.0.1:{port}{u}", timeout=120)
-            log.info("prewarmed %s: %s in %.1fs", u, r.status_code, time.time() - t)
-        except Exception as e:  # noqa: BLE001 — a missed prewarm only costs the first visitor
-            log.info("prewarm %s failed: %s", u, e)
+        for attempt in range(30):  # the first load can finish before uvicorn is listening
+            try:
+                t = time.time()
+                r = requests.get(f"http://127.0.0.1:{port}{u}", timeout=120)
+                log.info("prewarmed %s: %s in %.1fs", u, r.status_code, time.time() - t)
+                break
+            except requests.ConnectionError:
+                time.sleep(2)
+            except Exception as e:  # noqa: BLE001 — a missed prewarm only costs the first visitor
+                log.info("prewarm %s failed: %s", u, e)
+                break
+        else:
+            log.info("prewarm %s: server never answered", u)
 
 
 store().on_publish.append(_prewarm)

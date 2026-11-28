@@ -109,6 +109,8 @@ class Store:
 
     # ── loading ──
     def _marks(self) -> dict[str, int]:
+        if self.engine.dialect.name != "postgresql":  # SQLite (tests, local demo): load once
+            return {t: 0 for t in TABLES}
         q = sa.text("SELECT relname, n_tup_ins + n_tup_upd + n_tup_del AS w "
                     "FROM pg_stat_user_tables WHERE schemaname = 'public'")
         with self.engine.connect() as c:
