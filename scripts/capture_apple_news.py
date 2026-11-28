@@ -73,6 +73,23 @@ ARTICLE_JS = """
 """
 
 
+def _template_asset(text: str) -> str | None:
+    """The image URL in an Apple News ad template's JSON, if the preview is one."""
+    t = (text or "").strip()
+    if not t.startswith("{"):
+        return None
+    try:
+        d = json.loads(t)
+    except ValueError:
+        import re
+        hit = re.search(r'"PortraitFile"\s*:\s*"([^"]+)"', t)
+        return hit.group(1) if hit else None
+    for k in ("PortraitFile", "LandscapeFile", "ImageFile", "File"):
+        if isinstance(d.get(k), str) and d[k].startswith("http"):
+            return d[k]
+    return next((v for k, v in d.items() if k.endswith("File") and isinstance(v, str) and v.startswith("http")), None)
+
+
 def _png_data(path: Path) -> str:
     return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode()
 
@@ -104,7 +121,7 @@ def story_html(art: dict, creative_png: Path | None, w: int, h: int, where: str)
 <style>
  html,body{{margin:0;background:#fff;color:#1c1c1e;font-family:Inter,-apple-system,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}}
  .status{{height:47px}}
- .nav{{position:sticky;top:0;z-index:2;background:rgba(255,255,255,.96);height:44px;display:flex;align-items:center;
+ .nav{{position:sticky;top:0;z-index:2;background:#fff;height:44px;display:flex;align-items:center;
        justify-content:space-between;padding:0 14px;border-bottom:.5px solid #d8d8dc}}
  .nav .back{{color:#e8303a;font-size:17px;display:flex;align-items:center;gap:4px}}
  .nav .mark{{font-weight:800;letter-spacing:.08em;font-size:15px;color:#e01b22}}
@@ -231,9 +248,21 @@ def main() -> int:
             cpage.wait_for_timeout(4000)
             tag = f"{args.line_item}_{cid}_{w}x{h}_mobile"
             cre = out / f"{tag}_creative.png"
-            cpage.screenshot(path=str(cre))
-            cpage.close()
             from PIL import Image, ImageStat
+            # Apple News templates preview as their ad JSON ({"TemplateType": "ImageAsset",
+            # "PortraitFile": <image url>, ...}): the artwork is that image, not the page.
+            asset = _template_asset(cpage.evaluate("() => document.body ? document.body.innerText : ''"))
+            if asset:
+                r = ctx.request.get(asset, timeout=60_000)
+                if not r.ok:
+                    skipped.append(f"{m['name']} ({w}x{h}): its image asset didn't download ({r.status})")
+                    cpage.close()
+                    continue
+                import io
+                Image.open(io.BytesIO(r.body())).convert("RGB").save(cre)
+            else:
+                cpage.screenshot(path=str(cre))
+            cpage.close()
             with Image.open(cre) as im:
                 spread = max(hi - lo for lo, hi in ImageStat.Stat(im.convert("L")).extrema)
             if spread < 8:
