@@ -19,7 +19,11 @@ Newsweek's Azure subscription, behind Newsweek's Microsoft login.
 which the 2h `st.cache_data` hides.
 
 ## Configuration
-- Startup command: `python -m streamlit run dashboard.py --server.port 8000 --server.address 0.0.0.0 --server.headless true`
+- Startup command (since 2026-11-28, the FastAPI + React app — `docs/next_app.md`):
+  `python -m uvicorn next.api.main:app --host 0.0.0.0 --port 8000 --workers 1`.
+  **Rollback** to the Streamlit app (still in the package):
+  `az webapp config set -g rg-adops-supermetrics-prod -n adops --startup-file "python -m streamlit run dashboard.py --server.port 8000 --server.address 0.0.0.0 --server.headless true"`.
+  `adops-next` (same plan, same login) stays as a staging copy of the new app.
 - Web sockets **on** (Streamlit needs them), Always On **on** (no sleeping).
 - App settings: `DATABASE_URL` (same Azure Postgres URL as the GitHub secret),
   `SCM_DO_BUILD_DURING_DEPLOYMENT=true` (Oryx installs `requirements.txt` on

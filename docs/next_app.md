@@ -75,6 +75,8 @@ grouped in `SECTIONS`). Each save keeps the previous document as
 reload so every view re-prepares; "Reload data now" replaces the old
 Clear-cache button. Writes need the same CSRF header as Tools.
 
-**Every tab is ported.** Next: point https://adops.azurewebsites.net at this app
-(swap the `adops` web app's startup command + deploy workflow to `next/`, or
-move the hostname), then retire `dashboard.py`.
+**Every tab is ported, and https://adops.azurewebsites.net runs this app since
+2026-11-28** (`deploy_dashboard_azure.yml` builds `next/web` and the `adops`
+startup command is uvicorn; rollback command in `docs/azure_dashboard.md`).
+`adops-next` stays as a staging copy (`deploy_next.yml`). `dashboard.py` is no
+longer served; delete it once the new app has run clean for a while.
