@@ -57,7 +57,7 @@
 
 <!-- Specific, reviewer-actionable. At least one item per checkable behavior. -->
 
-- [ ] `python3 -m py_compile dashboard.py gam_client.py refresh_cache.py` passes
+- [ ] `python -m pytest tests/` passes (CI also runs the browser smoke test)
 - [ ] `refresh.yml` log shows no `ERROR Refresh failed for *`
 - [ ] Postgres: <table query that confirms expected rows, e.g. counts by channel / SSP>
 - [ ] Dashboard, **<tab name>** → **<section>**: <expected behavior / values>

@@ -1,10 +1,8 @@
 requests
 pandas
 openpyxl
-streamlit
 sqlalchemy<2.1  # 2.1.0 (2026-09-24) makes psycopg 3 the default postgresql:// driver; we ship psycopg2 — unpinned, it broke every refresh run from 21:00 UTC that day
 psycopg2-binary
-altair
 google-ads-admanager
 googleads
 google-auth
@@ -17,3 +15,5 @@ anthropic  # auto_fix.py — opt-in via confiant_blocklist.py --auto-fix
 fastapi
 uvicorn[standard]
 azure-monitor-opentelemetry
+Pillow  # openpyxl drops every image (logos in final reports, CCR forms) without it; came via streamlit until 2026-11-28
+python-pptx  # TAG IVT + screenshot decks (and their tests)

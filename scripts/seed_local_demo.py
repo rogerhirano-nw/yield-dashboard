@@ -12,7 +12,9 @@ Usage:
     python scripts/seed_local_demo.py --out /tmp/x.db
 
 Then run the dashboard against it (no prod, no secrets):
-    DATABASE_URL="sqlite:///$(pwd)/local_demo.db" streamlit run dashboard.py
+    DATABASE_URL="sqlite:///$(pwd)/local_demo.db" python -m uvicorn next.api.main:app --port 8000
+
+For tests, prefer tests/next_fixture.py: it has every production column.
 
 The DV tables (dv_attention / dv_ivt) are intentionally NOT seeded — the
 dashboard's pre-aggregation queries use Postgres-only syntax and fall back to
@@ -311,7 +313,7 @@ def main():
         df.to_sql(table, engine, if_exists="replace", index=False)
         print(f"  {table:24} {len(df):4d} rows")
     print(f"\nWrote {out}")
-    print('Run:  DATABASE_URL="sqlite:///%s" streamlit run dashboard.py' % out)
+    print('Run:  DATABASE_URL="sqlite:///%s" python -m uvicorn next.api.main:app --port 8000' % out)
 
 
 if __name__ == "__main__":

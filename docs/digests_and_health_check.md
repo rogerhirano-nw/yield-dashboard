@@ -1,0 +1,78 @@
+# Outbound digests and the data health check
+
+> Moved verbatim from CLAUDE.md on 2026-11-28 (CLAUDE.md is now a short index). Code: `health_check.py`, `adops_mail.py`; schedules in `docs/azure_scheduler.md`.
+
+## Outbound daily digests
+
+| Digest | Script | Workflow | Recipients (var) | Subject |
+|---|---|---|---|---|
+| ~~Betting CPA (Spinfinite, IO1109)~~ **RETIRED** | `betting_daily_update.py` | `.github/workflows/betting_daily_digest.yml` | `BETTING_DIGEST_TO` (var) / `BETTING_DIGEST_CC` (var, optional) | `Newsweek Betting CPA digest — <yesterday>` |
+| ~~Weekly deal health (zero-bid PMP/PG deals)~~ **RETIRED** | `python -m deal_health` | ~~`.github/workflows/weekly_report.yml`~~ (deleted) | was hard-coded in the workflow (am@, adops@, revops@ + 3 sellers) | `Weekly Deal Health — <date>` |
+| Data health check | `health_check.py` | `.github/workflows/health_check.yml` | `HEALTH_DIGEST_TO` (var, **adops@newsweek.com** since 2026-11-27; code default roger.hirano@newsweek.com) | `Yield health — ✅ all N checks passed (<day>)` / `❌ N of M need attention (<day>)` |
+
+The health check runs after the sweep and verifies prod data invariants: DV
+`line_item_id` hygiene (the ".0" float-suffix canary from #151), DV↔GAM join
+rate ≥90%, per-table freshness (same-day sources must have yesterday's date;
+Pubmatic +1 day, DV may lag 3; OpenSincera's four tables by `_pulled_at`
+within 26h), and that the latest `refresh.yml` run succeeded within 26h.
+The email leads with **plain-English lines, failures first** (each check sets
+`CheckResult.friendly`, e.g. "Magnite by site: data through Fri Nov 27"; table
+names map through `TABLE_LABELS`), with the technical name/detail of every
+check in a "Technical details" section at the end. (A Supabase-only "public RLS
+hygiene" check and the RLS lockdown at table creation were removed 2026-11-28 —
+Azure Postgres has no public REST API to lock down.) **Auto-remediation:** when
+a *remediable* check fails (stale table / failed sweep), the script
+re-dispatches `refresh.yml` itself, waits for it, re-checks everything, and
+reports the final state — transient upstream failures heal hands-free. Code-level failures (id format, join
+rate) are reported as needing a human; a re-pull can't fix those. Disable
+with `HEALTH_AUTO_REMEDIATE=0` or the workflow's `remediate` input.
+**Retry ladder:** seconds-scale blips are retried inside the clients
+(Magnite 429 ×10 / 5xx ×3, GAM SOAP ×3, Supabase pooler connect ×4 — the
+six parallel sweep jobs stampede the pooler at 09:00 UTC and the initial
+connect can time out, 2026-06-11); the 09:45 UTC check re-runs the sweep
+once, immediately (the sweep itself fires 09:00 UTC / 05:00 ET); the
+13:45 UTC follow-up check retries once more ~4h later. The first green
+run of the day emails the ✅; later green runs are quiet — keyed on the
+workflow's own run history, NOT the clock, because GitHub cron drifts
+6-8h and an hour-based gate silenced entire green days (2026-06-11).
+Failures and remediation outcomes always email. Max two
+sweep re-runs/day — anything still failing after that needs a human, and
+the ❌ email + red Actions run says so. The
+subject carries the verdict, so a ✅ day needs no opening; set repo
+var `HEALTH_DIGEST_ONLY_FAILURES=1` to silence every green email. It is
+triggered by **Azure Logic App `la-sched-yield-health-check`** at
+05:45 + 09:45 ET (since 2026-11-27; see `docs/azure_scheduler.md` — it
+replaced the launchd job on Roger's Mac, `com.newsweek.yield-health-check`;
+redundant fires are free thanks to the run-history gate). GitHub-native cron
+drifts hours late and auto-disables after 60 days of repo inactivity, so it
+is not the trigger of record. One `schedule:` cron remains (18:00 UTC) as a **dead-man
+fallback**: quiet when an earlier run already sent today's verdict, but
+if the Mac is off all day or gh auth breaks it becomes the first run of
+the day and the verdict still goes out — late, which is the tell. The
+script exits non-zero on any failing check, so the Actions run goes red
+and GitHub's failure email fires as a second signal.
+
+**Betting CPA digest is retired.** The IO1109 Spinfinite campaign was
+paused mid-flight and no longer runs (per Roger, 2026-06-10); the digest
+went dormant ~2026-06-04 and `betting_conversions` was dropped from prod,
+so dispatching the workflow now would crash on the missing table. The
+script, workflow, and `docs/betting_cpa.md` are kept as the reference
+pattern for the next CPA-sold flight (outbound send, sub_id join
+contract, segment test design). The data health check intentionally does
+not cover `betting_conversions`.
+
+**Weekly deal health email is retired** (Roger, 2026-11-16). It mailed the
+sales team every Wednesday at 09:00 ET (cron-job.org → `weekly_report.yml`) a
+list of PMP/PG deals that had bid requests but no bids. The workflow is
+**deleted**, not just disabled, so a stray cron-job.org dispatch gets a 404
+and can't send anything. The `deal_health/` package and its tests are kept as
+the pattern for an Outlook-safe HTML email. **If it is ever revived, fix the
+window first**: its SQL (`deal_health/data.py`) has **no date filter**, and
+`magnite_deal_daily` / `pubmatic_deals` hold scattered days back to May (plus
+Magnite now accumulates one day per pull, so it never stops growing). So "no
+bids in the last 7 days" really meant "no bids on any day still in the
+cache", which inflated request counts and missed deals that bid long ago but
+have since gone dark. The `*_deal_metadata` refreshes it used to run weekly
+are still part of the daily sweep (they feed nothing else today).
+
+**Since 2026-11-28 the health check and sweep alerts send as adops@newsweek.com** through the AdOps Power Automate flow (`adops_mail.py`, secret `MAIL_WEBHOOK_URL`), falling back to agentmail on any error. Temporary: the flow runs on Roger's Outlook connection; the durable path is the reporting@ Graph app (PR #430) once IT consents. Digest scripts share the outbound `POST /v0/inboxes/<inbox_id>/messages/send` pattern from `apple-news/daily_report.py`, triggered externally via `workflow_dispatch` by the Azure Logic Apps scheduler (`docs/azure_scheduler.md`; was cron-job.org until 2026-11-27) (GitHub-native `schedule:` drifts hours late), and support a local dry-run — `python <script> --dry-run` (needs `DATABASE_URL` in env; the flag skips the send only).

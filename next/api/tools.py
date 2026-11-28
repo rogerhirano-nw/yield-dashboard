@@ -1,6 +1,6 @@
 """Tools tab: name builder, final reports, screenshot decks, TAG IVT.
 
-Ported from tools_tab.py (Streamlit). Same backends: `dl.taxonomy_name` for
+Ported from the Streamlit tools tab (removed 2026-11-28). Same backends: `dl.taxonomy_name` for
 names, Postgres `campaign_reports` / `tag_ivt_months` for the libraries, and
 the read-only GitHub workflows (through `gh_actions`, token = app setting
 GITHUB_DISPATCH_TOKEN, a Key Vault reference) for anything built on demand.
