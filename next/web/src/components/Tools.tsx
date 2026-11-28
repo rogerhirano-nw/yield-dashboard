@@ -192,7 +192,7 @@ function Tag() {
       {d.gam && <div className="run"><div><b>GAM columns for the DV-GAM workbook</b><small> {d.gam.note}</small></div><div /><div><a className="dl" href={`/api/tools/file/${d.gam.id}`}>⬇ {d.gam.file_name}</a></div></div>}
       <h3>Monthly numbers</h3>
       <div className="dt-wrap"><table className="dt edit"><thead><tr><th>Month</th>{TAG_COLS.map(([, l]) => <th key={l} className="r">{l}</th>)}</tr></thead>
-        <tbody>{rows.map((r, i) => (<tr key={String(r.month)}><td>{r.label}</td>{TAG_COLS.map(([k, , isPct]) => (
+        <tbody>{rows.map((r, i) => (<tr key={String(r.month)}><td>{r.label}</td>{TAG_COLS.map(([k]) => (
           <td key={k} className="r"><input inputMode="decimal" value={r[k] ?? ""}
             onChange={(e) => { const n = [...rows]; n[i] = { ...r, [k]: e.target.value }; setRows(n); }} /></td>))}</tr>))}</tbody></table></div>
       <div className="tb-left">
