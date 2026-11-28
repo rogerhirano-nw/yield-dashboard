@@ -57,8 +57,8 @@ redirect URIs include adops-next). Secret: `AZURE_NEXT_PUBLISH_PROFILE`.
    Campaigns: triage counts and all nine KPI values + trend chips identical;
    PMP: floor banner, the four KPI tiles, deal mix, momentum 9 (2↑ 7↓), no
    delivery 30 (26 active), stale 245, table 11 of 328 — all identical
-   (2026-11-28).
+   (2026-11-28). The five SSP/reference tabs: every KPI tile and alert
+   identical (`st.metric` values compared via AppTest).
 5. When every tab is ported: point `adops` at this app, retire `dashboard.py`.
 
-Remaining: By site/size;
-By DSP; Magnite; Pubmatic; OpenSincera; Tools; Configure (settings editor).
+Remaining: Tools; Configure (settings editor).

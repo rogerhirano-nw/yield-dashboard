@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { filtersFromUrl, filtersToQuery, getCampaigns, type CampaignsResponse, type Filters } from "./api";
 import { DirectTable, PAGE_SIZE } from "./components/DirectTable";
 import { FilterBar } from "./components/FilterBar";
@@ -6,16 +6,43 @@ import { Flights } from "./components/Flights";
 import { KpiStrip } from "./components/KpiStrip";
 import { TRIAGE_LABEL, Triage } from "./components/Triage";
 import { ago } from "./format";
+import { TabView } from "./components/TabView";
 import { PmpSection, pmpFromUrl, pmpToQuery, type PmpFilters, type PmpResponse } from "./components/Pmp";
 
 // Views not ported yet open the current (Streamlit) dashboard.
 const OLD = "https://adops.azurewebsites.net";
+const PORTED = new Set(["campaigns", "site", "dsp", "magnite", "pubmatic", "opensincera"]);
+const TITLES: Record<string, string> = { campaigns: "Overall performance", site: "By site / size", dsp: "By DSP",
+  magnite: "Magnite deals", pubmatic: "Pubmatic deals", opensincera: "OpenSincera" };
 const TABS: [string, string][] = [
   ["campaigns", "Campaigns"], ["site", "By site / size"], ["dsp", "By DSP"], ["magnite", "Magnite deals"],
   ["pubmatic", "Pubmatic deals"], ["opensincera", "OpenSincera"], ["tools", "Tools"],
 ];
 
+function Shell({ view, children }: { view: string; children: React.ReactNode }) {
+  return (
+    <div className="app">
+      <header className="mast">
+        <div className="eyebrow red">Yield &amp; pacing</div>
+        <h1>{TITLES[view] ?? "Overall performance"}</h1>
+        <div className="clock">{new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" })} ET</div>
+      </header>
+      <nav className="tabs">
+        {TABS.map(([k, l]) => (
+          <a key={k} className={"tab" + (k === view ? " on" : "")} href={PORTED.has(k) ? (k === "campaigns" ? "?" : `?view=${k}`) : `${OLD}/?view=${k}`}>{l}</a>))}
+      </nav>
+      {children}
+    </div>
+  );
+}
+
 export default function App() {
+  const view = new URLSearchParams(window.location.search).get("view") || "campaigns";
+  if (view !== "campaigns" && PORTED.has(view)) return <Shell view={view}><TabView name={view} /></Shell>;
+  return <Shell view="campaigns"><Campaigns /></Shell>;
+}
+
+function Campaigns() {
   const [f, setF] = useState<Filters>(filtersFromUrl);
   const [data, setData] = useState<CampaignsResponse | null>(null);
   const [err, setErr] = useState("");
@@ -59,17 +86,7 @@ export default function App() {
   const rows = data?.rows ?? [];
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   return (
-    <div className="app">
-      <header className="mast">
-        <div className="eyebrow red">Yield &amp; pacing</div>
-        <h1>Overall performance</h1>
-        <div className="clock">{new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" })} ET</div>
-      </header>
-      <nav className="tabs">
-        {TABS.map(([k, l]) => k === "campaigns"
-          ? <a key={k} className="tab on" href="?">{l}</a>
-          : <a key={k} className="tab" href={`${OLD}/?view=${k}`}>{l}</a>)}
-      </nav>
+    <>
       {err && <div className="banner sev-red">Couldn't load campaigns: {err}</div>}
       {!data && !err && <div className="loading">Loading…</div>}
       {data && (
@@ -93,6 +110,6 @@ export default function App() {
           {pmp && <PmpSection data={pmp} f={pf} onChange={updatePmp} />}
         </main>
       )}
-    </div>
+    </>
   );
 }

@@ -56,6 +56,10 @@ from . import pmp  # noqa: E402
 app.include_router(pmp.router)
 store().warmers.append(pmp.warm)
 
+from . import tabs  # noqa: E402
+
+app.include_router(tabs.router)
+
 if WEB.exists():
     app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
 
