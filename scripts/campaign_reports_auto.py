@@ -89,12 +89,30 @@ def is_report_order(order_id: str, name: str) -> bool:
     return str(order_id) not in EXCLUDED_ORDERS and (name or "").startswith(ORDER_PREFIXES)
 
 
-def is_on_site_line(name: str) -> bool:
-    """A line a newsweek.com screenshot can show: not Apple News, not a newsletter."""
+# Apple News ad sizes (banner 1242x699, logo 111x111): they run in the Apple
+# News app, never in a newsweek.com slot, so a web screenshot can't show them.
+APPLE_NEWS_SIZES = {(1242, 699), (111, 111)}
+
+
+def _placeholder_sizes(li) -> set:
+    out = set()
+    for cp in (getattr(li, "creativePlaceholders", None) or []):
+        sz = getattr(cp, "size", None)
+        if sz is not None:
+            out.add((int(getattr(sz, "width", 0) or 0), int(getattr(sz, "height", 0) or 0)))
+    return out
+
+
+def is_on_site_line(name: str, li=None) -> bool:
+    """A line a newsweek.com screenshot can show: not Apple News (by name, or
+    because every size it serves is an Apple News size), not a newsletter."""
     n = (name or "").lower()
     if "newsletter" in n or "bulletin" in n:
         return False
-    return dl.derive_format(None, name or "") != "Apple News"
+    if dl.derive_format(None, name or "") == "Apple News":
+        return False
+    sizes = _placeholder_sizes(li) if li is not None else set()
+    return not (sizes and sizes <= APPLE_NEWS_SIZES)
 
 
 def name_parts(name: str) -> tuple[str, str]:
@@ -165,7 +183,7 @@ def started_lines(client, start: date, end: date) -> list[dict]:
     out = []
     for li in lis:
         oid = str(li.orderId)
-        if is_report_order(oid, names.get(oid, "")) and is_on_site_line(li.name):
+        if is_report_order(oid, names.get(oid, "")) and is_on_site_line(li.name, li):
             out.append({"order_id": oid, "order_name": names[oid], "line_item_id": str(li.id),
                         "line_item_name": li.name,
                         "start": _d(getattr(li, "startDateTime", None)),
@@ -394,7 +412,7 @@ def lines_of_orders(client, order_ids: list[str]) -> list[dict]:
     return [{"order_id": str(li.orderId), "order_name": names.get(str(li.orderId), ""),
              "line_item_id": str(li.id), "line_item_name": li.name,
              "start": _d(getattr(li, "startDateTime", None)), "end": _d(getattr(li, "endDateTime", None))}
-            for li in lis if is_on_site_line(li.name)]
+            for li in lis if is_on_site_line(li.name, li)]
 
 
 def main() -> int:
@@ -446,7 +464,8 @@ def main() -> int:
             todo = [{"order_id": str(li.orderId), "order_name": names.get(str(li.orderId), ""),
                      "line_item_id": str(li.id), "line_item_name": li.name,
                      "start": _d(getattr(li, "startDateTime", None)),
-                     "end": _d(getattr(li, "endDateTime", None))} for li in lis]
+                     "end": _d(getattr(li, "endDateTime", None))} for li in lis
+                    if is_on_site_line(li.name, li)]
         else:
             todo = started_lines(client, start, end)
         # Only the daily window skips lines that already have a deck; asking for
