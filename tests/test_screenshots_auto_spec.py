@@ -23,3 +23,11 @@ def test_build_spec(tmp_path):
     assert [x["file"] for x in s["shots"]] == ["7440274079_1_970x250_desktop_context_framed.png",
                                               "7440274079_1_300x250_mobile_context_framed.png"]
     assert s["shots"][0]["title"] == "Billboard on desktop"
+
+
+def test_tech_vertical_accepts_the_tags_the_tech_section_uses():
+    # 2026-11-28: every /tech article read cat=nwus-news, nwus-business or nwus-ai
+    from capture_screenshots import accepted_cats
+    cats = accepted_cats(["technology"])
+    assert {"nwus-technology", "nwus-ai", "nwus-news", "nwus-business"} <= set(cats)
+    assert accepted_cats(["health"]) == ["nwus-health"]   # other verticals unchanged

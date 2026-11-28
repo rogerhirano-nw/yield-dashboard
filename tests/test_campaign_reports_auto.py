@@ -25,3 +25,14 @@ def test_name_parts():
     n = "Newsweek_Direct_Health_NA_NA_NA_NA_Elevance-Health_AI--Health-Summit_US_Display_SO1_Team-USA_AShah"
     assert cra.name_parts(n) == ("Elevance Health", "AI Health Summit")
     assert cra.name_parts("short") == ("", "short")
+
+
+def test_failure_note_is_one_readable_line():
+    from campaign_reports_auto import failure_note
+    out = ("  page finder: x\n  ABORTING — no recent article in the vertical passed both page tests; pick one by hand\n")
+    assert failure_note(out) == "no recent article in the vertical passed both page tests; pick one by hand"
+    fault = ("  !! getPreviewUrl(1,2): Error summary: {'faultMessage': '[CreativePreviewError."
+             "CANNOT_GENERATE_PREVIEW_URL_FOR_NATIVE_CREATIVES @ ]', 'requestId': 'abc'}\n0 shot(s) -> /tmp/x")
+    assert failure_note(fault).startswith("native creative: GAM can't make preview links")
+    assert "requestId" not in failure_note(fault)
+    assert failure_note("") == "failed"

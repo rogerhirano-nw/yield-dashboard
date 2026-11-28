@@ -53,7 +53,7 @@ def recent_runs(workflow: str, n: int = 8) -> list[dict]:
                      headers=_headers(), params={"per_page": n}, timeout=20)
     r.raise_for_status()
     return [{"id": w["id"], "title": w.get("display_title") or w.get("name", ""),
-             "status": w["status"], "conclusion": w.get("conclusion"),
+             "status": w["status"], "conclusion": w.get("conclusion"), "event": w.get("event"),
              "created_at": w["created_at"], "url": w["html_url"]}
             for w in r.json().get("workflow_runs", [])]
 
