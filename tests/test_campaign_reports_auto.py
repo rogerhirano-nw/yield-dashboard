@@ -36,3 +36,10 @@ def test_failure_note_is_one_readable_line():
     assert failure_note(fault).startswith("native creative: GAM can't make preview links")
     assert "requestId" not in failure_note(fault)
     assert failure_note("") == "failed"
+
+
+def test_capture_mode_from_the_line_name():
+    from campaign_reports_auto import capture_mode
+    assert capture_mode("Newsweek_PG_Tech_ADX_DV360_Omnicom_OMD_Apple-Siri-AI-Q127_US_Interstitial_$16_Team-USA_ILee") == "manual"
+    assert capture_mode("Newsweek_Direct_Auto_NA_NA_NA_NA_Jeep_Wagoneer_US_Video-Pre-roll_$20_Team-USA_ILee") == "video"
+    assert capture_mode("Newsweek_Direct_Health_NA_NA_NA_NA_Bayer_Campaign_US_Display_$15_Team-USA_BKaretny") == "article"

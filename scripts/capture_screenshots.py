@@ -541,7 +541,12 @@ def main() -> int:
                             frame = page.query_selector(
                                 'iframe[id^="google_ads_iframe"]')
                     if frame and not sticky:
-                        frame.scroll_into_view_if_needed()
+                        try:
+                            frame.scroll_into_view_if_needed(timeout=8000)
+                        except Exception as e:  # a hidden / zero-size slot can't be scrolled to
+                            print(f"  !! {cw}x{meta['h']} on {vname}: slot not reachable ({type(e).__name__}); skipped")
+                            ctx.close()
+                            continue
                         page.wait_for_timeout(1200)
                         page.evaluate(HIDE_OVERLAYS_JS)
 

@@ -261,6 +261,20 @@ def build_final(o: dict, work: Path) -> dict:
             "summary_md": md.read_text() if md.exists() else None, "status": "ok"}
 
 
+def capture_mode(line_name: str) -> str:
+    """How capture_screenshots should shoot a line. A pre-roll plays in the
+    article's video player. An interstitial can't be shot automatically: it
+    has no in-page slot, and shooting the page as it loads (tested 2026-11-28
+    on Apple Siri, 7496324356) gives eight clean article shots with no ad in
+    them — a deck that would look fine and prove nothing. So it's "manual"."""
+    n = (line_name or "").lower()
+    if "pre-roll" in n or "preroll" in n:
+        return "video"
+    if dl.derive_format(None, line_name or "") == "Interstitial":
+        return "manual"
+    return "article"
+
+
 def build_deck(lines: list[dict], work: Path, article: str = "") -> dict:
     """One proof-of-placement deck for a campaign: every on-site line of the
     order that's due, shot on the same article (the documented rule is one
@@ -284,10 +298,15 @@ def build_deck(lines: list[dict], work: Path, article: str = "") -> dict:
     merged.mkdir(parents=True, exist_ok=True)
     url, done, fails = (article.strip() or "auto"), [], []
     for li in lines:
+        if capture_mode(li.get("line_item_name") or "") == "manual":
+            fails.append(f"line {li['line_item_id']}: interstitial — it appears on its own trigger, "
+                         "so the automatic shoot can't capture it; shoot it by hand")
+            continue
         shots = work / f"shots_{li['line_item_id']}"
         p = _run([sys.executable, "scripts/capture_screenshots.py"],
                  {"CAPTURE_LINE_ITEM": li["line_item_id"], "CAPTURE_ARTICLE_URL": url,
-                  "CAPTURE_OUT_DIR": str(shots), "CAPTURE_NO_GATE": "1" if article.strip() else "0"})
+                  "CAPTURE_OUT_DIR": str(shots), "CAPTURE_NO_GATE": "1" if article.strip() else "0",
+                  "CAPTURE_MODE": capture_mode(li.get("line_item_name") or "")})
         if p.returncode != 0 or not (shots / "manifest.json").exists():
             fails.append(f"line {li['line_item_id']}: " + failure_note((p.stderr or "") + "\n" + (p.stdout or "")))
             continue
