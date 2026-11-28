@@ -12,8 +12,8 @@ import { Config } from "./components/Config";
 import { PmpSection, pmpFromUrl, pmpToQuery, type PmpFilters, type PmpResponse } from "./components/Pmp";
 
 const TABS: [string, string][] = [
-  ["campaigns", "Campaigns"], ["site", "By site / size"], ["dsp", "By DSP"], ["magnite", "Magnite deals"],
-  ["pubmatic", "Pubmatic deals"], ["opensincera", "OpenSincera"], ["tools", "Tools"], ["configure", "Configure"],
+  ["campaigns", "Campaigns"], ["magnite", "Magnite"], ["pubmatic", "Pubmatic deals"], ["opensincera", "OpenSincera"],
+  ["tools", "Tools"], ["configure", "Configure"],
 ];
 const VIEWS = new Set(TABS.map(([k]) => k));
 const TITLE = Object.fromEntries(TABS);
@@ -35,7 +35,12 @@ function Shell({ view, children }: { view: string; children: React.ReactNode }) 
 }
 
 export default function App() {
-  const view = new URLSearchParams(window.location.search).get("view") || "campaigns";
+  const sp = new URLSearchParams(window.location.search);
+  if (sp.get("view") === "site" || sp.get("view") === "dsp") {  // old tabs, now Magnite sub-views
+    sp.set("sub", sp.get("view")!); sp.set("view", "magnite");
+    window.history.replaceState(null, "", `?${sp}`);
+  }
+  const view = sp.get("view") || "campaigns";
   if (view === "tools") return <Shell view="tools"><Tools /></Shell>;
   if (view === "configure") return <Shell view="configure"><Config /></Shell>;
   if (view !== "campaigns" && VIEWS.has(view)) return <Shell view={view}><TabView name={view} /></Shell>;

@@ -139,7 +139,11 @@ export function TabView({ name }: { name: string }) {
   return (
     <main className={"tabview" + (busy ? " busy" : "")}>
       {data.subtabs && <nav className="subtabs">{data.subtabs.map(([k, l]) => (
-        <button key={k} type="button" className={data.sub === k ? "on" : ""} onClick={() => { const q = new URLSearchParams(); q.set("sub", k); setSearch(""); setParams(q); }}>{l}</button>))}</nav>}
+        <button key={k} type="button" className={data.sub === k ? "on" : ""} onClick={() => {
+          const q = new URLSearchParams(); q.set("sub", k);
+          ["preset", "start", "end"].forEach((d) => params.getAll(d).forEach((x) => q.append(d, x)));  // keep the dates
+          setSearch(""); setParams(q);
+        }}>{l}</button>))}</nav>}
       <div className="toolbar">
         <div className="tb-left">
           {data.date && <label className="sel inline date-pill"><span>Date range</span>
@@ -164,7 +168,7 @@ export function TabView({ name }: { name: string }) {
         {data.side_tables?.map((t) => <div key={t.title} className="chart"><div className="chart-h">{t.title}</div><DataTable t={{ ...t, title: "" }} /></div>)}
       </div>}
       {data.charts.filter((c) => c.wide).map((c) => <ChartBox key={c.title} c={c} />)}
-      {data.tables.map((t, i) => <DataTable key={t.title || i} t={t} csv={i === 0 && !data.subtabs ? csv : undefined} />)}
+      {data.tables.map((t, i) => <DataTable key={t.title || i} t={t} csv={i === 0 && (!data.subtabs || name === "magnite") ? csv : undefined} />)}
     </main>
   );
 }

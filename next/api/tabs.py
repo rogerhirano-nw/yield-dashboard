@@ -430,7 +430,27 @@ def opensincera(q: Q, cfg):
     return out
 
 
-TABS = {"site": site, "dsp": dsp, "magnite": magnite, "pubmatic": pubmatic, "opensincera": opensincera}
+# ── Magnite: one tab, three views of the same source ─────────────────────
+MAGNITE_SUBS = [["deals", "Deals"], ["dsp", "DSPs"], ["site", "Sites & sizes"]]
+MAGNITE_NOTES = {
+    "deals": "Magnite DV+ deal report: every deal plus Open Market, by DSP and format.",
+    "dsp": "Magnite DV+ DSP report: all Magnite demand by DSP partner and site.",
+    "site": "Magnite DV+ site report: all Magnite inventory by site, size and device.",
+}
+
+
+def magnite_all(q: Q, cfg):
+    """The Magnite tab. All three views read Magnite's API; each is a separate
+    Magnite report, so their totals can differ a little."""
+    s = q.get("sub", "deals")
+    s = s if s in MAGNITE_NOTES else "deals"
+    out = {"deals": magnite, "dsp": dsp, "site": site}[s](q, cfg)
+    out.update({"subtabs": MAGNITE_SUBS, "sub": s,
+                "note": MAGNITE_NOTES[s] + " The three Magnite reports are pulled separately, so totals can differ slightly."})
+    return out
+
+
+TABS = {"site": site, "dsp": dsp, "magnite": magnite_all, "pubmatic": pubmatic, "opensincera": opensincera}
 
 
 def _run(name: str, req: Request):
