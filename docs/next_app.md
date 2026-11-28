@@ -1,6 +1,6 @@
 # The next dashboard: FastAPI + React (`next/`)
 
-Replacing the Streamlit dashboard (`dashboard.py`), view by view. Decided
+Replaced the Streamlit dashboard (`dashboard.py`, removed 2026-11-28 — tag `streamlit-final`), view by view. Decided
 2026-11-28 after measuring the old one: ~20 s to first load after the 2 h
 cache expires (30 serial DB reads) and 1.5–2.7 s *per click* on a fast Mac
 (the whole 9,450-line script reruns on every interaction; more on the B1
@@ -44,6 +44,9 @@ DATABASE_URL=... python -m uvicorn next.api.main:app --port 8000   # API (+ buil
 cd next/web && npm install && npm run dev                           # React dev server, proxies /api
 ```
 
+> Comments in `next/api` that cite `dashboard.py` line numbers refer to tag
+> `streamlit-final` (the app they were ported from).
+
 ## Deploy
 Push to `main` touching `next/**` (or dispatch `deploy_next.yml`): builds the
 React app, zips it with the repo, deploys to web app **`adops-next`** (plan
@@ -83,9 +86,9 @@ Clear-cache button. Writes need the same CSRF header as Tools.
 
 **Every tab is ported, and https://adops.azurewebsites.net runs this app since
 2026-11-28** (`deploy_dashboard_azure.yml` builds `next/web` and the `adops`
-startup command is uvicorn; rollback command in `docs/azure_dashboard.md`).
-`adops-next` stays as a staging copy (`deploy_next.yml`). `dashboard.py` is no
-longer served; delete it once the new app has run clean for a while.
+startup command is uvicorn; rollback = redeploy an earlier commit, see `docs/azure_dashboard.md`).
+`adops-next` stays as a staging copy (`deploy_next.yml`). `dashboard.py` was
+deleted 2026-11-28 (tag `streamlit-final`).
 
 ## Response cache (2026-11-28)
 Read-only `GET /api/*` responses are cached per published snapshot, keyed by

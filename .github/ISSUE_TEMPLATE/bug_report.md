@@ -12,7 +12,7 @@ labels: bug
 ## Where you saw it
 
 - [ ] Streamlit Cloud (deployed dashboard)
-- [ ] Local dev (`streamlit run dashboard.py`)
+- [ ] Local dev (`uvicorn next.api.main:app` + `npm run dev` in next/web)
 - [ ] `refresh.yml` GitHub Actions log
 - [ ] Other:
 

@@ -1,17 +1,18 @@
-"""Pure decision logic extracted from dashboard.py.
+"""Pure decision logic for the dashboard (next/api renders, this module decides).
 
-Importable without Streamlit, so the rules that classify formats and color
-cells are unit-testable. The extraction exists because two silent bugs
+Originally extracted from the Streamlit dashboard.py (removed 2026-11-28, tag
+`streamlit-final`) so the rules that classify formats and color cells are
+unit-testable. The extraction exists because two silent bugs
 lived in this exact logic while it was inline in the 7k-line app script,
 and no test *could* catch them there: the DV ".0" join keys (#151) and the
 "Video Preroll >30s" recategorization running before ad_format existed
 (#156 — every long-form video line graded under the plain Video
 benchmarks).
 
-Division of labor: dashboard.py owns rendering (HTML, pills, layout);
-this module owns decisions (what format a line is, what thresholds apply,
-which band a value falls in). When dashboard.py grows a new decision,
-put it here with a test, not inline.
+Division of labor: next/api and next/web own rendering and shaping; this
+module owns decisions (what format a line is, what thresholds apply, which
+band a value falls in). When the app grows a new decision, put it here with a
+test, not inline.
 """
 
 from __future__ import annotations

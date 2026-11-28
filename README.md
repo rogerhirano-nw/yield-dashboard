@@ -1,7 +1,8 @@
 # yield-dashboard
 
 A Python toolkit for pulling ad revenue data from multiple sources into a local
-cache and serving it through a fast Streamlit dashboard.
+cache (Azure Postgres) and serving it through the AdOps dashboard
+(https://adops.azurewebsites.net — FastAPI + React, `next/`).
 
 **Sources currently integrated:**
 - **Magnite DV+** — programmatic (General + Prebid Analytics datasets)
@@ -23,7 +24,8 @@ fast dashboard read. No source is queried at render time.
 - `dv_attention_client.py` — polls agentmail inbox for DV Pinnacle "Attention Metrics" CSV, parses it into `dv_attention` table.
 - `dv_ivt_client.py` — same pipeline for DV Pinnacle "IVT" CSV → `dv_ivt` table (SIVT / GIVT / Valid Traffic rows with `monitored_ads` counts).
 - `refresh_cache.py` — scheduled-job entrypoint. Pulls all sources into Postgres (`DATABASE_URL`). Wire to cron / Airflow / systemd timer. Accepts `--mode={all,direct,opensincera}`.
-- `dashboard.py` — Streamlit dashboard reading from the cache. Deployed to Streamlit Cloud from `main`. Skinned to the Newsweek design system (light "Paper" theme; tokens in the style block, spec in `docs/design_handoff/` — see CLAUDE.md "Dashboard design system").
+- `next/` — the dashboard: `next/api` (FastAPI; loads the cache into memory and prepares every view) and `next/web` (React + TypeScript). Deployed to Azure App Service from `main`. See `docs/next_app.md`.
+- `dashboard_logic.py` — the dashboard's decision logic (formats, benchmarks, DV/IVT aggregation, deltas), tested in `tests/test_dashboard_logic.py`.
 - `static/fonts/` — drop-in dir for the licensed Newsweek font binaries (Benton Modern Display + Franklin Gothic); fallbacks (Georgia / Helvetica) apply while empty. See `static/fonts/README.md`.
 
 ### Brand-safety pipeline (Confiant → GAM + SSPs) — see `docs/confiant_blocklist.md`
@@ -36,7 +38,7 @@ fast dashboard read. No source is queried at render time.
 ## Quickstart
 
 ```bash
-pip install requests pandas streamlit
+pip install -r requirements.txt
 
 # Cache (Postgres in prod; SQLite path accepted locally too)
 export DATABASE_URL=postgresql://...
@@ -64,8 +66,11 @@ export AGENTMAIL_INBOX_ID=...
 # 1. populate the cache
 python refresh_cache.py
 
-# 2. run the dashboard
-streamlit run dashboard.py
+# 2. run the dashboard (API on :8000; the web app is served from next/web/dist once built)
+(cd next/web && npm ci && npm run build)
+python -m uvicorn next.api.main:app --port 8000
+# no prod access? use a production-shaped test DB:
+#   python tests/next_fixture.py /tmp/demo.db && DATABASE_URL=sqlite:////tmp/demo.db python -m uvicorn next.api.main:app
 ```
 
 ## Adding a new SSP

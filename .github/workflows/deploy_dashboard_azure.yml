@@ -7,9 +7,9 @@
 # built here and shipped ready to run — SCM_DO_BUILD_DURING_DEPLOYMENT=false on
 # the app, so the server does no pip install. The app starts
 #   PYTHONPATH=/home/site/wwwroot/pydeps python -m uvicorn next.api.main:app --host 0.0.0.0 --port 8000 --workers 1
-# Rollback: set the startup command back to
-#   PYTHONPATH=/home/site/wwwroot/pydeps python -m streamlit run dashboard.py --server.port 8000 --server.address 0.0.0.0 --server.headless true
-# (dashboard.py is still in the package).
+# Rollback: redeploy an earlier commit (Actions → this workflow → Run workflow on
+# that ref). The Streamlit app was removed 2026-11-28; its last version is tag
+# `streamlit-final`.
 # Auth: the web app's publish profile in secret AZURE_WEBAPP_PUBLISH_PROFILE
 # (deploy-only, this app only). Runbook: docs/azure_dashboard.md
 name: Deploy dashboard to Azure

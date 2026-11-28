@@ -21,10 +21,10 @@ which the 2h `st.cache_data` hides.
 ## Configuration
 - Startup command (since 2026-11-28, the FastAPI + React app — `docs/next_app.md`):
   `PYTHONPATH=/home/site/wwwroot/pydeps python -m uvicorn next.api.main:app --host 0.0.0.0 --port 8000 --workers 1`.
-  **Rollback** to the Streamlit app (still in the package):
-  `az webapp config set -g rg-adops-supermetrics-prod -n adops --startup-file "PYTHONPATH=/home/site/wwwroot/pydeps python -m streamlit run dashboard.py --server.port 8000 --server.address 0.0.0.0 --server.headless true"`.
+  **Rollback:** revert the bad PR on `main` (the deploy runs on merge), or for an
+  emergency push the last good commit to a branch and dispatch `deploy_dashboard_azure.yml` on it. The Streamlit app was removed 2026-11-28; tag `streamlit-final` has it.
   `adops-next` (same plan, same login) stays as a staging copy of the new app.
-- Web sockets **on** (Streamlit needs them), Always On **on** (no sleeping).
+- Always On **on** (no sleeping). Web sockets are on but no longer needed (Streamlit used them).
 - App settings: `DATABASE_URL` (same Azure Postgres URL as the GitHub secret),
   `SCM_DO_BUILD_DURING_DEPLOYMENT=false` (the deploy workflow ships the Python
   packages pre-installed in `pydeps/`; the server used to pip-install for up to
@@ -43,11 +43,8 @@ which the 2h `st.cache_data` hides.
   `az rest --method get --url https://management.azure.com/<app id>/config/configreferences/appsettings/GITHUB_DISPATCH_TOKEN?api-version=2022-03-01`
   → `"status": "Resolved"`. A new token in Key Vault is picked up within 24h,
   or straight away after a restart.
-- `dashboard.py` reads `st.secrets["DATABASE_URL"]` first and falls back to the
-  environment, so no `secrets.toml` is needed on App Service.
-- `.streamlit/config.toml` (theme) ships with the code. Licensed fonts in
-  `static/fonts/` are gitignored, so App Service uses the Georgia/Helvetica
-  fallbacks unless someone uploads them.
+- Licensed fonts in `static/fonts/` are gitignored; the app uses the
+  Georgia/Helvetica fallbacks.
 
 ## Deploys
 `.github/workflows/deploy_dashboard_azure.yml` deploys `main` on every push
