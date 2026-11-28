@@ -161,23 +161,21 @@ def dsp(q: Q, cfg):
     if q.multi("site"):
         v = v[v["site"].astype(str).isin(q.multi("site"))]
     alerts = []
-    if len(v):
-        win = v.groupby("partner")["win_rate"].mean()
-        low = win[win < 10]
-        if not low.empty:
-            rev = v.groupby("partner")["publisher_gross_revenue"].sum()
-            top = rev.reindex(low.index).fillna(0).sort_values(ascending=False)
-            top = [f"{p} ({low[p]:.1f}%)" for p in top.index[:5] if top[p] > 0]
-            alerts.append({"sev": "amber", "text": f"{len(low)} of {len(win)} DSPs win under 10% of their auctions"
-                           + (f" — biggest earners among them: {', '.join(top)}." if top else ".")
-                           + " See “DSPs to watch” for the ones with revenue."})
+    g = v.groupby("partner").agg(revenue=("publisher_gross_revenue", "sum"), win_rate=("win_rate", "mean"))
+    w = dl.dsp_win_watch({k: (r.revenue, r.win_rate) for k, r in g.iterrows()})
+    if w["flagged"]:
+        names = ", ".join(f"{k} ({win:.1f}%)" for k, _, _, win in w["meaningful"] if k in w["flagged"])
+        alerts.append({"sev": "amber", "text": f"Low win rate: {names} — under half the {w['median']:.1f}% median of the "
+                       f"{len(w['meaningful'])} DSPs with at least 1% of revenue."})
     top = v.groupby("partner")["publisher_gross_revenue"].sum().nlargest(10).sort_values(ascending=True)
-    summ = (v.groupby("partner").agg(revenue=("publisher_gross_revenue", "sum"), win_rate=("win_rate", "mean"))
-            .query("revenue > 0").sort_values("revenue", ascending=False).head(20))
-    flagged = summ[summ["win_rate"] < 15].reset_index()
-    watch = (_table(flagged, [("partner", "DSP", ""), ("revenue", "Revenue", "money2"), ("win_rate", "Win rate", "pct1")],
-                    "DSPs to watch — low win rate") if len(flagged)
-             else {"title": "DSPs to watch — low win rate", "note": "No DSPs with revenue + low win rate issues.", "columns": [], "rows": [], "total": 0})
+    rows = [{"partner": k, "revenue": r, "share": sh, "win_rate": win,
+             "vs": "⚠ low" if k in w["flagged"] else ""} for k, r, sh, win in w["meaningful"]]
+    watch = {**_table(pd.DataFrame(rows, columns=["partner", "revenue", "share", "win_rate", "vs"]),
+                      [("partner", "DSP", ""), ("revenue", "Revenue", "money2"), ("share", "Share", "pct1"),
+                       ("win_rate", "Win rate", "pct1"), ("vs", "Flag", "")],
+                      "DSPs that matter — win rate"),
+             "note": (f"DSPs with at least 1% of revenue. Median win rate {w['median']:.1f}%; "
+                      f"under {w['cutoff']:.1f}% is flagged.") if w["median"] is not None else "No revenue in this range."}
     return {
         "updated": _pulled(raw), "date": meta,
         "filters": [{"key": "dsp", "label": "DSPs", "options": _opts(df, "partner"), "selected": q.multi("dsp")},

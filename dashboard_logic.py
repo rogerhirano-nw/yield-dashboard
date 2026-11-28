@@ -1530,3 +1530,33 @@ def floor_breach_summary(rows):
         return None
     worst = max(hits, key=lambda h: h["left"])
     return {"n": len(hits), "left": sum(h["left"] for h in hits), "worst": worst}
+
+
+def dsp_win_watch(stats, min_share=1.0, rel=0.5):
+    """Which DSPs' win rates deserve a look on the Magnite DSP view.
+
+    ``stats``: ``{dsp: (revenue, win_rate_pct)}`` for the date range.
+    Only DSPs with *meaningful revenue* count — at least ``min_share`` % of
+    total revenue (Roger, 2026-11-28); the long tail of near-zero DSPs isn't
+    actionable. A fixed threshold doesn't work for Magnite's win rate: among
+    the DSPs that matter it runs ~1–3% (a 10% cut flagged 99 of 102), so a DSP
+    is flagged when its win rate is under ``rel`` × the median of the
+    meaningful DSPs' win rates.
+
+    Returns ``{"meaningful": [(dsp, revenue, share_pct, win)], sorted by
+    revenue, "median": float|None, "cutoff": float|None, "flagged": [dsp]}``."""
+    clean = {k: (float(r), float(w)) for k, (r, w) in stats.items()
+             if r is not None and w is not None and not (isinstance(w, float) and math.isnan(w))}
+    total = sum(r for r, _ in clean.values())
+    if total <= 0:
+        return {"meaningful": [], "median": None, "cutoff": None, "flagged": []}
+    rows = sorted(((k, r, r / total * 100, w) for k, (r, w) in clean.items() if r / total * 100 >= min_share),
+                  key=lambda x: -x[1])
+    wins = sorted(w for *_, w in rows)
+    if not wins:
+        return {"meaningful": [], "median": None, "cutoff": None, "flagged": []}
+    n = len(wins)
+    median = wins[n // 2] if n % 2 else (wins[n // 2 - 1] + wins[n // 2]) / 2
+    cutoff = median * rel
+    return {"meaningful": rows, "median": median, "cutoff": cutoff,
+            "flagged": [k for k, _, _, w in rows if w < cutoff]}

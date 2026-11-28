@@ -1279,6 +1279,19 @@ def test_trend_delta_points_for_an_index():
     assert r["text"] == "▼ 7.0 pts" and r["basis"] is None
 
 
+def test_dsp_win_watch():
+    from dashboard_logic import dsp_win_watch
+    # prod-shaped week (2026-11-21..27): only DSPs with >=1% of revenue count
+    stats = {"Amazon": (30030, 0.99), "DV360": (6432, 1.22), "TTD": (1885, 1.99), "Basis": (936, 3.49),
+             "AdTheorent": (911, 22.45), "Yahoo": (667, 1.57), "Beeswax": (533, 2.15), "DeepIntent": (463, 8.51),
+             "Tiny": (5, 0.01), "NoWin": (0, None)}
+    w = dsp_win_watch(stats)
+    assert [k for k, *_ in w["meaningful"]][:2] == ["Amazon", "DV360"] and len(w["meaningful"]) == 8
+    assert round(w["median"], 2) == 2.07 and w["flagged"] == ["Amazon"]   # 0.99 < 1.035
+    assert "Tiny" not in w["flagged"]                                       # long tail ignored
+    assert dsp_win_watch({}) == {"meaningful": [], "median": None, "cutoff": None, "flagged": []}
+
+
 def test_order_ordinals():
     from dashboard_logic import order_ordinals
     # numbered within the rows shown, no gaps; lone rows of an order get no badge
