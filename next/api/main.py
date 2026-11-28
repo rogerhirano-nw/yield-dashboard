@@ -19,6 +19,26 @@ from starlette.middleware.gzip import GZipMiddleware
 from .data import settings, store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+
+
+def _telemetry() -> None:
+    """Application Insights (`appi-adops`), on when APPLICATIONINSIGHTS_CONNECTION_STRING
+    is set (app setting on adops / adops-next; unset locally = off). Records every
+    request (route, status, duration), outgoing calls and this app's INFO logs.
+    Must run before FastAPI() so the FastAPI instrumentation wraps the app."""
+    import os
+    if not os.environ.get("APPLICATIONINSIGHTS_CONNECTION_STRING"):
+        return
+    # The 1-minute platform health probe and static assets would drown the requests table.
+    os.environ.setdefault("OTEL_PYTHON_FASTAPI_EXCLUDED_URLS", "api/health,assets/.*,favicon.ico")
+    try:
+        from azure.monitor.opentelemetry import configure_azure_monitor
+        configure_azure_monitor(logger_name="next")
+    except Exception:  # noqa: BLE001 — telemetry must never stop the app
+        logging.getLogger("next").exception("Application Insights not configured")
+
+
+_telemetry()
 app = FastAPI(title="Newsweek AdOps", docs_url="/api/docs", openapi_url="/api/openapi.json")
 log = logging.getLogger("next.cache")
 
@@ -40,6 +60,10 @@ def _cache_key(request) -> str:
 async def _cache_and_headers(request, call_next):
     from fastapi.responses import Response
     path = request.url.path
+    user = request.headers.get("x-ms-client-principal-name")  # set by the Entra login in front
+    if user:
+        from opentelemetry import trace
+        trace.get_current_span().set_attribute("enduser.id", user)  # App Insights: user_AuthenticatedId
     if path.startswith("/assets/"):  # content-hashed by Vite: safe to keep forever
         resp = await call_next(request)
         resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
@@ -157,6 +181,8 @@ if WEB.exists():
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
+        if path.startswith("api/"):  # a mistyped API route is a 404, not the web page
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
         f = WEB / path
         if path and f.is_file():
             return FileResponse(f)

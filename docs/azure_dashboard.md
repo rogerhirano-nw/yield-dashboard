@@ -97,3 +97,20 @@ after that it's cached for 2h.
   consent on the enterprise app.
 - Unauthenticated requests get **302** (browsers) or **401** (curl/API); errors
   from the auth layer have empty bodies.
+
+## Monitoring (Application Insights, since 2026-11-28)
+- Resource **`appi-adops`** (workspace `law-adops`, 30-day retention), RG
+  `rg-adops-supermetrics-prod`. Portal → appi-adops: **Failures** (errors with
+  stack traces), **Performance** (slowest routes), **Users** (who opened what —
+  `user_AuthenticatedId` is the Entra sign-in), **Logs** (KQL; `cloud_RoleName`
+  is `adops` or `adops-next`).
+- Wired in `next/api/main.py` `_telemetry()` with `azure-monitor-opentelemetry`;
+  on only when the app setting `APPLICATIONINSIGHTS_CONNECTION_STRING` is set
+  (both apps; `OTEL_SERVICE_NAME` names the role). Records requests, Postgres
+  and HTTP calls, and the `next.*` logs (refreshes, warm times, prewarm).
+  `/api/health`, `/assets/*` and the favicon are excluded.
+- Alerts → `ag-adops-email`: **`alert-adops-errors`** (>5 failed requests in
+  15 min), **`alert-adops-slow`** (avg request > 3 s over 30 min), and
+  **`alert-adops-unhealthy`** (App Service health check, `/api/health`).
+- Useful query — usage by tab and person, last 7 days:
+  `requests | where timestamp > ago(7d) and name startswith "GET /api" | summarize n=count() by name, user_AuthenticatedId | order by n desc`
