@@ -136,8 +136,9 @@ def _build_base(st: Store) -> dict:
     if ssps.get("Magnite", {}).get("enabled", True) and not m.empty:
         m = _date(m)
         dem = st.get("magnite_deal_demand")
-        if not dem.empty:
-            m = m.merge(dem[["deal_id", "demand_type_ad_resp", "revenue_source"]].drop_duplicates("deal_id"),
+        dem_cols = [c for c in ("demand_type_ad_resp", "revenue_source") if c in dem]
+        if not dem.empty and "deal_id" in dem and "deal_id" in m and dem_cols:  # optional lookup
+            m = m.merge(dem[["deal_id", *dem_cols]].drop_duplicates("deal_id"),
                         on="deal_id", how="left", suffixes=("", "_dem"))
             if "revenue_source_dem" in m:
                 m["revenue_source"] = m.get("revenue_source", pd.Series(pd.NA, index=m.index)).fillna(m["revenue_source_dem"])

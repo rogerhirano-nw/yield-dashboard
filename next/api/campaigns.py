@@ -341,7 +341,7 @@ def _kpis(v: pd.DataFrame, st: Store, cfg: dict) -> list[dict]:
         tile("pacing", "Avg pacing", _num(pd.to_numeric(v["pacing_pct"], errors="coerce").mean()),
              _pacing_series(v), "pp", target, f"target {int(target)}%"),
         tile("impressions", "Impressions", li, _series_sum(v, "impressions"), "pct", sub="vs 7-day avg"),
-        tile("viewability", "Viewability", (lv / lm * 100) if lm else None,
+        tile("viewability", "Viewability", (lv / lm * 100) if lm and lv is not None else None,
              _ratio_series(v, "viewable_imps", "measurable_imps"), "pp", vb, f"target {vb:g}%"),
         tile("attention", "Attention", dv.get("attn_mean"), dv["attn_by_date"] or None, "pp", 100, "target 100"),
         tile("sivt", "SIVT", ivt.get("sivt_now"), ivt.get("sivt"), "pp", 1.0, "target ≤1%", invert=True),
@@ -349,7 +349,7 @@ def _kpis(v: pd.DataFrame, st: Store, cfg: dict) -> list[dict]:
         tile("vcr", "VCR", ((vcmp / vs * 100) if vs else None) if len(vids) else None,
              _ratio_series(v, "video_completes", "video_starts") if len(vids) else None, "pp", vcr_t,
              f"target {vcr_t:g}% · {len(vids)} video line{'s' if len(vids) != 1 else ''}" if len(vids) else "No video"),
-        tile("ctr", "CTR", (lc / li * 100) if li else None, _ratio_series(v, "clicks", "impressions"), "pp",
+        tile("ctr", "CTR", (lc / li * 100) if li and lc is not None else None, _ratio_series(v, "clicks", "impressions"), "pp",
              None, f"target {ctr_t:g}%" if ctr_t else "—"),
     ]
 
