@@ -60,6 +60,10 @@ from . import tabs  # noqa: E402
 
 app.include_router(tabs.router)
 
+from . import tools  # noqa: E402
+
+app.include_router(tools.router)
+
 if WEB.exists():
     app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
 

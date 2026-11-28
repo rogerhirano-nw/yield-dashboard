@@ -7,13 +7,14 @@ import { KpiStrip } from "./components/KpiStrip";
 import { TRIAGE_LABEL, Triage } from "./components/Triage";
 import { ago } from "./format";
 import { TabView } from "./components/TabView";
+import { Tools } from "./components/Tools";
 import { PmpSection, pmpFromUrl, pmpToQuery, type PmpFilters, type PmpResponse } from "./components/Pmp";
 
 // Views not ported yet open the current (Streamlit) dashboard.
 const OLD = "https://adops.azurewebsites.net";
-const PORTED = new Set(["campaigns", "site", "dsp", "magnite", "pubmatic", "opensincera"]);
+const PORTED = new Set(["campaigns", "site", "dsp", "magnite", "pubmatic", "opensincera", "tools"]);
 const TITLES: Record<string, string> = { campaigns: "Overall performance", site: "By site / size", dsp: "By DSP",
-  magnite: "Magnite deals", pubmatic: "Pubmatic deals", opensincera: "OpenSincera" };
+  magnite: "Magnite deals", pubmatic: "Pubmatic deals", opensincera: "OpenSincera", tools: "Tools" };
 const TABS: [string, string][] = [
   ["campaigns", "Campaigns"], ["site", "By site / size"], ["dsp", "By DSP"], ["magnite", "Magnite deals"],
   ["pubmatic", "Pubmatic deals"], ["opensincera", "OpenSincera"], ["tools", "Tools"],
@@ -38,6 +39,7 @@ function Shell({ view, children }: { view: string; children: React.ReactNode }) 
 
 export default function App() {
   const view = new URLSearchParams(window.location.search).get("view") || "campaigns";
+  if (view === "tools") return <Shell view="tools"><Tools /></Shell>;
   if (view !== "campaigns" && PORTED.has(view)) return <Shell view={view}><TabView name={view} /></Shell>;
   return <Shell view="campaigns"><Campaigns /></Shell>;
 }
