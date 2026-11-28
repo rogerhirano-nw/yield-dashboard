@@ -1,0 +1,1214 @@
+{
+ "gam_campaigns": [
+  [
+   "line_item_id",
+   "TEXT"
+  ],
+  [
+   "line_item_name",
+   "TEXT"
+  ],
+  [
+   "order_id",
+   "TEXT"
+  ],
+  [
+   "line_item_type",
+   "TEXT"
+  ],
+  [
+   "impressions_goal",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "cpm_rate",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "start_date",
+   "TEXT"
+  ],
+  [
+   "end_date",
+   "TEXT"
+  ],
+  [
+   "status",
+   "TEXT"
+  ],
+  [
+   "order_name",
+   "TEXT"
+  ],
+  [
+   "salesperson",
+   "TEXT"
+  ],
+  [
+   "impressions_delivered",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "ad_server_clicks",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "ad_server_ctr",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "ad_server_cpm_and_cpc_revenue",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "ad_server_active_view_viewable_impressions",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "ad_server_active_view_measurable_impressions",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "ad_server_active_view_eligible_impressions",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "video_viewership_starts",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "video_viewership_completes",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "ad_server_average_ecpm",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "ad_server_active_view_viewable_impressions_rate",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "ad_server_active_view_measurable_impressions_rate",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "lifetime_impressions_delivered",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "lifetime_clicks",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "lifetime_revenue",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "lifetime_viewable_imps",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "lifetime_measurable_imps",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "lifetime_video_starts",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "lifetime_video_completes",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "impressions_1d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "clicks_1d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "viewable_imps_1d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "measurable_imps_1d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "video_starts_1d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "video_completes_1d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "revenue_1d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "impressions_2d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "clicks_2d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "viewable_imps_2d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "measurable_imps_2d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "video_starts_2d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "video_completes_2d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "revenue_2d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "impressions_3d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "clicks_3d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "viewable_imps_3d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "measurable_imps_3d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "video_starts_3d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "video_completes_3d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "revenue_3d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "impressions_4d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "clicks_4d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "viewable_imps_4d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "measurable_imps_4d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "video_starts_4d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "video_completes_4d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "revenue_4d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "impressions_5d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "clicks_5d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "viewable_imps_5d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "measurable_imps_5d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "video_starts_5d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "video_completes_5d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "revenue_5d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "impressions_6d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "clicks_6d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "viewable_imps_6d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "measurable_imps_6d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "video_starts_6d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "video_completes_6d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "revenue_6d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "impressions_7d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "clicks_7d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "viewable_imps_7d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "measurable_imps_7d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "video_starts_7d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "video_completes_7d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "revenue_7d",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "inventory_format_name",
+   "TEXT"
+  ],
+  [
+   "video_ad_duration",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "vcr",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "pacing_pct",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "report_start",
+   "TEXT"
+  ],
+  [
+   "report_end",
+   "TEXT"
+  ],
+  [
+   "deal_id",
+   "TEXT"
+  ],
+  [
+   "_pulled_at",
+   "TEXT"
+  ],
+  [
+   "source",
+   "TEXT"
+  ],
+  [
+   "campaign_type",
+   "TEXT"
+  ]
+ ],
+ "gam_pmp_deals": [
+  [
+   "date",
+   "TEXT"
+  ],
+  [
+   "order_name",
+   "TEXT"
+  ],
+  [
+   "programmatic_deal_name",
+   "TEXT"
+  ],
+  [
+   "dsp",
+   "TEXT"
+  ],
+  [
+   "ad_format",
+   "TEXT"
+  ],
+  [
+   "programmatic_channel_name",
+   "TEXT"
+  ],
+  [
+   "ad_server_impressions",
+   "BIGINT"
+  ],
+  [
+   "ad_server_cpm_and_cpc_revenue",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "ad_server_average_ecpm",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "_pulled_at",
+   "TEXT"
+  ]
+ ],
+ "gam_deal_bid_daily": [
+  [
+   "date",
+   "TEXT"
+  ],
+  [
+   "programmatic_deal_name",
+   "TEXT"
+  ],
+  [
+   "deals_bid_requests",
+   "BIGINT"
+  ],
+  [
+   "deals_bids",
+   "BIGINT"
+  ],
+  [
+   "deals_winning_bids",
+   "BIGINT"
+  ],
+  [
+   "_pulled_at",
+   "TEXT"
+  ]
+ ],
+ "gam_pa_metadata": [
+  [
+   "auction_name",
+   "TEXT"
+  ],
+  [
+   "external_deal_id",
+   "TEXT"
+  ],
+  [
+   "buyer_account_id",
+   "TEXT"
+  ],
+  [
+   "floor_price_usd",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "deal_status",
+   "TEXT"
+  ],
+  [
+   "create_time",
+   "TEXT"
+  ],
+  [
+   "end_time",
+   "TEXT"
+  ],
+  [
+   "_pulled_at",
+   "TEXT"
+  ]
+ ],
+ "magnite_deal_daily": [
+  [
+   "date",
+   "TEXT"
+  ],
+  [
+   "deal",
+   "TEXT"
+  ],
+  [
+   "deal_id",
+   "TEXT"
+  ],
+  [
+   "bid_requests",
+   "BIGINT"
+  ],
+  [
+   "bid_responses",
+   "BIGINT"
+  ],
+  [
+   "impressions",
+   "BIGINT"
+  ],
+  [
+   "paid_impression",
+   "BIGINT"
+  ],
+  [
+   "publisher_gross_revenue",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "seller_net_revenue",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "ecpm",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "win_rate",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "_pulled_at",
+   "TEXT"
+  ]
+ ],
+ "magnite_site_daily": [
+  [
+   "date",
+   "TEXT"
+  ],
+  [
+   "site",
+   "TEXT"
+  ],
+  [
+   "size",
+   "TEXT"
+  ],
+  [
+   "device_type_name_v1",
+   "TEXT"
+  ],
+  [
+   "ad_requests",
+   "BIGINT"
+  ],
+  [
+   "bid_requests",
+   "BIGINT"
+  ],
+  [
+   "bid_responses",
+   "BIGINT"
+  ],
+  [
+   "auctions",
+   "BIGINT"
+  ],
+  [
+   "impressions",
+   "BIGINT"
+  ],
+  [
+   "publisher_gross_revenue",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "ecpm",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "_pulled_at",
+   "TEXT"
+  ]
+ ],
+ "magnite_dsp_daily": [
+  [
+   "date",
+   "TEXT"
+  ],
+  [
+   "partner",
+   "TEXT"
+  ],
+  [
+   "site",
+   "TEXT"
+  ],
+  [
+   "bid_requests",
+   "BIGINT"
+  ],
+  [
+   "bid_responses",
+   "BIGINT"
+  ],
+  [
+   "auctions_won",
+   "BIGINT"
+  ],
+  [
+   "impressions",
+   "BIGINT"
+  ],
+  [
+   "publisher_gross_revenue",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "win_rate",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "_pulled_at",
+   "TEXT"
+  ]
+ ],
+ "magnite_deal_demand": [
+  [
+   "deal",
+   "TEXT"
+  ],
+  [
+   "deal_id",
+   "TEXT"
+  ],
+  [
+   "demand_type_ad_resp",
+   "TEXT"
+  ],
+  [
+   "revenue_source",
+   "TEXT"
+  ],
+  [
+   "paid_impression",
+   "BIGINT"
+  ],
+  [
+   "publisher_gross_revenue",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "_pulled_at",
+   "TEXT"
+  ]
+ ],
+ "pubmatic_deals": [
+  [
+   "date",
+   "TEXT"
+  ],
+  [
+   "deal_meta_id",
+   "TEXT"
+  ],
+  [
+   "publisher_deal_id",
+   "TEXT"
+  ],
+  [
+   "dsp_id",
+   "TEXT"
+  ],
+  [
+   "ad_format_id",
+   "TEXT"
+  ],
+  [
+   "deal_type_id",
+   "TEXT"
+  ],
+  [
+   "deal_source_id",
+   "TEXT"
+  ],
+  [
+   "paid_impressions",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "revenue",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "ecpm",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "non_zero_bid_responses",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "win_rate",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "total_requests",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "date_name",
+   "TEXT"
+  ],
+  [
+   "deal_source",
+   "TEXT"
+  ],
+  [
+   "deal",
+   "TEXT"
+  ],
+  [
+   "deal_type",
+   "TEXT"
+  ],
+  [
+   "dsp",
+   "TEXT"
+  ],
+  [
+   "ad_format",
+   "TEXT"
+  ],
+  [
+   "source",
+   "TEXT"
+  ],
+  [
+   "_pulled_at",
+   "TEXT"
+  ]
+ ],
+ "pmp_last_bid_date": [
+  [
+   "ssp",
+   "TEXT"
+  ],
+  [
+   "deal_key",
+   "TEXT"
+  ],
+  [
+   "last_bid_date",
+   "TEXT"
+  ],
+  [
+   "first_seen_date",
+   "TEXT"
+  ],
+  [
+   "updated_at",
+   "TEXT"
+  ],
+  [
+   "last_seen_date",
+   "TEXT"
+  ]
+ ],
+ "ttd_chumba": [
+  [
+   "campaign",
+   "TEXT"
+  ],
+  [
+   "ad_group",
+   "TEXT"
+  ],
+  [
+   "date",
+   "DATE"
+  ],
+  [
+   "advertiser_currency_code",
+   "TEXT"
+  ],
+  [
+   "deal_id",
+   "BIGINT"
+  ],
+  [
+   "creative",
+   "TEXT"
+  ],
+  [
+   "impressions",
+   "BIGINT"
+  ],
+  [
+   "clicks",
+   "BIGINT"
+  ],
+  [
+   "spend_usd",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "media_spend_usd",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "conversions_pixel_01",
+   "BIGINT"
+  ],
+  [
+   "conversions_pixel_03",
+   "BIGINT"
+  ],
+  [
+   "cpa_pixel_01_usd",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "cpa_pixel_03_usd",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "attributed_conversions",
+   "BIGINT"
+  ],
+  [
+   "media_type",
+   "TEXT"
+  ],
+  [
+   "_execution_id",
+   "TEXT"
+  ],
+  [
+   "_pulled_at",
+   "TEXT"
+  ],
+  [
+   "advertiser",
+   "TEXT"
+  ],
+  [
+   "deal_name",
+   "TEXT"
+  ],
+  [
+   "creative_size",
+   "TEXT"
+  ],
+  [
+   "conversions_registered",
+   "BIGINT"
+  ],
+  [
+   "conversions_first_purchase",
+   "BIGINT"
+  ],
+  [
+   "conversions_first_purchase_household",
+   "BIGINT"
+  ]
+ ],
+ "dv_attention": [
+  [
+   "date",
+   "DATE"
+  ],
+  [
+   "ad_interaction_index",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "attention_index",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "engagement_index",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "exposure_index",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "intensity_index",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "prominence_index",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "user_presence_index",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "valid_viewable_rate",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "viewability_measurement_rate",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "order_name",
+   "TEXT"
+  ],
+  [
+   "line_item_name",
+   "TEXT"
+  ],
+  [
+   "line_item_id",
+   "TEXT"
+  ],
+  [
+   "_email_message_id",
+   "TEXT"
+  ],
+  [
+   "_pulled_at",
+   "TEXT"
+  ]
+ ],
+ "dv_ivt": [
+  [
+   "traffic_validity",
+   "TEXT"
+  ],
+  [
+   "date",
+   "DATE"
+  ],
+  [
+   "advertiser",
+   "TEXT"
+  ],
+  [
+   "order_name",
+   "TEXT"
+  ],
+  [
+   "line_item_name",
+   "TEXT"
+  ],
+  [
+   "line_item_id",
+   "TEXT"
+  ],
+  [
+   "fraud_sivt_rate",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "givt_rate",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "ivt_rate",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "monitored_ads",
+   "BIGINT"
+  ],
+  [
+   "eligible_impressions",
+   "BIGINT"
+  ],
+  [
+   "total_calls",
+   "BIGINT"
+  ],
+  [
+   "_email_message_id",
+   "TEXT"
+  ],
+  [
+   "_pulled_at",
+   "TEXT"
+  ]
+ ],
+ "opensincera_ecosystem": [
+  [
+   "date",
+   "TEXT"
+  ],
+  [
+   "updated_at",
+   "TEXT"
+  ],
+  [
+   "known_adsystems",
+   "BIGINT"
+  ],
+  [
+   "global_gpids",
+   "BIGINT"
+  ],
+  [
+   "video_plcmt_pubs",
+   "BIGINT"
+  ],
+  [
+   "pubs_with_gpid",
+   "BIGINT"
+  ],
+  [
+   "pbjs_major_versions",
+   "TEXT"
+  ],
+  [
+   "global_policies",
+   "BIGINT"
+  ],
+  [
+   "recently_updated_publishers",
+   "TEXT"
+  ],
+  [
+   "header_wrappers",
+   "TEXT"
+  ],
+  [
+   "avg_user_modules_deployed",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "sincera_ecosystem_size",
+   "BIGINT"
+  ],
+  [
+   "webrisk_flagged_publishers",
+   "BIGINT"
+  ],
+  [
+   "adult_domains",
+   "BIGINT"
+  ],
+  [
+   "known_ios_apps",
+   "BIGINT"
+  ],
+  [
+   "known_roku_apps",
+   "BIGINT"
+  ],
+  [
+   "known_google_apps",
+   "BIGINT"
+  ],
+  [
+   "_pulled_at",
+   "TEXT"
+  ]
+ ],
+ "opensincera_publishers": [
+  [
+   "publisher_id",
+   "BIGINT"
+  ],
+  [
+   "name",
+   "TEXT"
+  ],
+  [
+   "image",
+   "TEXT"
+  ],
+  [
+   "visit_enabled",
+   "BOOLEAN"
+  ],
+  [
+   "status",
+   "TEXT"
+  ],
+  [
+   "primary_supply_type",
+   "TEXT"
+  ],
+  [
+   "domain",
+   "TEXT"
+  ],
+  [
+   "pub_description",
+   "TEXT"
+  ],
+  [
+   "categories",
+   "TEXT"
+  ],
+  [
+   "slug",
+   "TEXT"
+  ],
+  [
+   "traffic_rank",
+   "BIGINT"
+  ],
+  [
+   "avg_ads_to_content_ratio",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "avg_ads_in_view",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "avg_ad_refresh",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "device_level_metrics",
+   "TEXT"
+  ],
+  [
+   "total_unique_gpids",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "avg_page_weight",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "avg_cpu",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "total_supply_paths",
+   "BIGINT"
+  ],
+  [
+   "reseller_count",
+   "BIGINT"
+  ],
+  [
+   "parent_entity_id",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "owner_domain",
+   "TEXT"
+  ],
+  [
+   "tech_stack",
+   "TEXT"
+  ],
+  [
+   "updated_at",
+   "TEXT"
+  ],
+  [
+   "similar_publishers",
+   "TEXT"
+  ],
+  [
+   "queried_domain",
+   "TEXT"
+  ],
+  [
+   "_pulled_at",
+   "TEXT"
+  ]
+ ],
+ "opensincera_adsystems": [
+  [
+   "id",
+   "BIGINT"
+  ],
+  [
+   "name",
+   "TEXT"
+  ],
+  [
+   "canonical_domain",
+   "TEXT"
+  ],
+  [
+   "description",
+   "TEXT"
+  ],
+  [
+   "image_url",
+   "TEXT"
+  ],
+  [
+   "_pulled_at",
+   "TEXT"
+  ]
+ ],
+ "opensincera_modules": [
+  [
+   "id",
+   "BIGINT"
+  ],
+  [
+   "module_name",
+   "TEXT"
+  ],
+  [
+   "module_category",
+   "TEXT"
+  ],
+  [
+   "adsystem_id",
+   "DOUBLE PRECISION"
+  ],
+  [
+   "detected_count",
+   "BIGINT"
+  ],
+  [
+   "_pulled_at",
+   "TEXT"
+  ]
+ ],
+ "dashboard_settings": [
+  [
+   "key",
+   "TEXT"
+  ],
+  [
+   "value",
+   "TEXT"
+  ],
+  [
+   "updated_at",
+   "TEXT"
+  ]
+ ]
+}
