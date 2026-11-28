@@ -5,7 +5,7 @@
 const { chromium } = require("playwright");
 
 const BASE = process.env.BASE || "http://127.0.0.1:8000";
-const VIEWS = ["", "?view=site", "?view=dsp", "?view=magnite", "?view=pubmatic", "?view=opensincera",
+const VIEWS = ["", "?view=magnite", "?view=magnite&sub=dsp", "?view=magnite&sub=site", "?view=site", "?view=pubmatic", "?view=opensincera",
   "?view=tools", "?view=configure"];
 
 (async () => {

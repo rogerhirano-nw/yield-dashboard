@@ -105,6 +105,19 @@ def test_tabs_render(client, tab):
     assert d.get("tables") or d.get("charts")
 
 
+@pytest.mark.parametrize("sub", ["deals", "dsp", "site"])
+def test_magnite_tab_has_all_three_views(client, sub):
+    d = client.get(f"/api/tab/magnite?sub={sub}").json()
+    assert d["sub"] == sub and [k for k, _ in d["subtabs"]] == ["deals", "dsp", "site"]
+    assert "empty" not in d and (d.get("tables") or d.get("charts")) and "Magnite DV+" in d["note"]
+
+
+def test_magnite_sub_view_matches_the_old_tab(client):
+    old = client.get("/api/tab/dsp").json()
+    new = client.get("/api/tab/magnite?sub=dsp").json()
+    assert old["metrics"] == new["metrics"] and old["tables"] == new["tables"]
+
+
 @pytest.mark.parametrize("tab", ["site", "dsp", "magnite", "pubmatic"])
 def test_tab_csv(client, tab):
     r = client.get(f"/api/tab/{tab}.csv")
