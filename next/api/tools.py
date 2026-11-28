@@ -93,7 +93,30 @@ def library(kind: str = Query(..., pattern="^(final|deck)$"), start: date | None
         for i in df.index[bad]:
             a = frw.derive({"order": {}, "line_items": []}, {}, df.at[i, "order_name"])
             df.at[i, "advertiser"], df.at[i, "campaign"] = a["advertiser"], a["campaign"]
-    return _clean({"start": start, "end": end, "rows": df.to_dict("records")})
+    rows = df.to_dict("records")
+    if rows:
+        import campaign_reports_auto as cra
+        for r in rows:  # older rows stored the raw script output
+            if r.get("status") != "ok" and r.get("note"):
+                r["note"] = cra.failure_note(str(r["note"]))
+        if kind == "deck":
+            rows = _latest_decks(rows)
+    return _clean({"start": start, "end": end, "rows": rows})
+
+
+def _latest_decks(rows: list[dict]) -> list[dict]:
+    """Hide deck rows a newer row already covers: a line re-shot (or folded
+    into a per-campaign deck) shows once, as its newest result."""
+    seen: set[tuple[str, str]] = set()
+    keep = []
+    for r in sorted(rows, key=lambda x: str(x.get("created_at") or ""), reverse=True):
+        lines = {(str(r["order_id"]), x) for x in str(r.get("line_item_id") or "").split(",") if x}
+        if lines and lines <= seen:
+            continue
+        seen |= lines
+        keep.append(r)
+    col = "start_date"
+    return sorted(keep, key=lambda x: (str(x.get(col) or ""), str(x.get("advertiser") or "")), reverse=True)
 
 
 @router.get("/api/tools/file/{rid}")

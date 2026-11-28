@@ -154,3 +154,15 @@ def test_name_builder(client):
 
 def test_unknown_api_route_is_404(client):
     assert client.get("/api/does-not-exist").status_code == 404
+
+
+def test_deck_library_shows_each_line_once():
+    from next.api.tools import _latest_decks
+    rows = [
+        {"order_id": "1", "line_item_id": "11", "created_at": "2026-11-28T10:00", "status": "ok", "start_date": "2026-11-23"},
+        {"order_id": "1", "line_item_id": "12", "created_at": "2026-11-28T10:01", "status": "failed", "start_date": "2026-11-23"},
+        {"order_id": "1", "line_item_id": "11,12", "created_at": "2026-11-28T15:00", "status": "ok", "start_date": "2026-11-23"},
+        {"order_id": "2", "line_item_id": "21", "created_at": "2026-11-28T09:00", "status": "failed", "start_date": "2026-11-20"},
+    ]
+    kept = _latest_decks(rows)
+    assert [r["line_item_id"] for r in kept] == ["11,12", "21"]
