@@ -55,18 +55,54 @@ def _url() -> str:
     return url
 
 
+class Snapshot:
+    """One complete, immutable set of tables + everything prepared from them.
+    Requests read the published snapshot; a refresh builds the next one off
+    to the side and swaps it in only when it's fully prepared."""
+
+    def __init__(self, engine, frames: dict[str, pd.DataFrame], version: int):
+        self.engine = engine
+        self.frames = frames
+        self.version = version
+        self._derived: dict[str, object] = {}
+        self._locks: dict[str, threading.Lock] = {}
+        self._guard = threading.Lock()
+
+    def get(self, table: str) -> pd.DataFrame:
+        return self.frames.get(table, pd.DataFrame())
+
+    def derived(self, key: str, build: Callable[["Snapshot"], object]):
+        """``build(self)`` once per snapshot. Concurrent callers of the same key
+        wait for the first one instead of computing it again."""
+        if key in self._derived:
+            return self._derived[key]
+        with self._guard:
+            lock = self._locks.setdefault(key, threading.Lock())
+        with lock:
+            if key not in self._derived:
+                self._derived[key] = build(self)
+        return self._derived[key]
+
+
 class Store:
     def __init__(self) -> None:
         self.engine = sa.create_engine(_url(), pool_size=6, max_overflow=2, pool_pre_ping=True,
                                        pool_recycle=300)
-        self.frames: dict[str, pd.DataFrame] = {}
+        self.snap = Snapshot(self.engine, {}, 0)
         self.marks: dict[str, int] = {}
-        self.version = 0
         self.loaded_at: float | None = None
-        self._derived: dict[str, tuple[int, object]] = {}
-        self._lock = threading.Lock()
+        self.warm_seconds: float | None = None
+        self._refresh_lock = threading.Lock()  # background loop vs /api/reload
         self._ready = threading.Event()
-        self.warmers: list[Callable[["Store"], object]] = []
+        self.warmers: list[Callable[["Snapshot"], object]] = []
+
+    @property
+    def frames(self) -> dict[str, pd.DataFrame]:
+        return self.snap.frames
+
+    @property
+    def version(self) -> int:
+        return self.snap.version
 
     # ── loading ──
     def _marks(self) -> dict[str, int]:
@@ -89,28 +125,35 @@ class Store:
                     return pd.DataFrame()
 
     def refresh(self, force: bool = False) -> list[str]:
+        with self._refresh_lock:
+            return self._refresh(force)
+
+    def _refresh(self, force: bool) -> list[str]:
         marks = self._marks()
-        stale = [t for t in TABLES if force or t not in self.frames
+        cur = self.snap
+        stale = [t for t in TABLES if force or t not in cur.frames
                  or marks.get(t, -1) != self.marks.get(t, -2)]
         if not stale:
             return []
         t0 = time.time()
         with ThreadPoolExecutor(max_workers=6) as ex:
             got = dict(zip(stale, ex.map(self._read, stale)))
-        with self._lock:
-            self.frames.update(got)
-            self.marks.update({t: marks.get(t, -1) for t in stale})
-            self.version += 1
-            self.loaded_at = time.time()
+        nxt = Snapshot(self.engine, {**cur.frames, **got}, cur.version + 1)
         log.info("reloaded %d table(s) in %.1fs: %s", len(stale), time.time() - t0, ", ".join(stale))
-        self._ready.set()  # before warming: the warmers read tables via get()
-        # Build every view's prepared data now, so no request pays for it.
+        # Prepare every view on the new snapshot while requests keep using the
+        # published one; nothing is half-built when it goes live.
         for w in self.warmers:
+            tw = time.time()
             try:
-                w(self)
+                w(nxt)
             except Exception:  # noqa: BLE001
                 log.exception("warmer %s failed", getattr(w, "__name__", w))
-        log.info("warm in %.1fs", time.time() - t0)
+            log.info("  warmer %s: %.1fs", getattr(w, "__module__", "") + "." + getattr(w, "__name__", "?"), time.time() - tw)
+        self.snap = nxt  # atomic swap
+        self.marks.update({t: marks.get(t, -1) for t in stale})
+        self.loaded_at = time.time()
+        self.warm_seconds = round(time.time() - t0, 1)
+        log.info("published version %d, warm in %.1fs", nxt.version, self.warm_seconds)
         self._ready.set()
         return stale
 
@@ -124,27 +167,21 @@ class Store:
                 time.sleep(POLL_SECONDS)
         threading.Thread(target=loop, name="data-refresh", daemon=True).start()
 
-    # ── access ──
+    # ── access (always the published snapshot) ──
     def get(self, table: str) -> pd.DataFrame:
-        self._ready.wait(timeout=120)
-        return self.frames.get(table, pd.DataFrame())
+        self._ready.wait(timeout=180)
+        return self.snap.get(table)
 
-    def derived(self, key: str, build: Callable[["Store"], object]):
-        """``build(store)`` once per data version (e.g. the prepared campaigns frame)."""
-        v = self.version
-        hit = self._derived.get(key)
-        if hit and hit[0] == v:
-            return hit[1]
-        val = build(self)
-        self._derived[key] = (v, val)
-        return val
+    def derived(self, key: str, build: Callable[["Snapshot"], object]):
+        self._ready.wait(timeout=180)
+        return self.snap.derived(key, build)
 
 
-def settings(st: "Store") -> dict:
+def settings(st) -> dict:
     """Dashboard settings for the current data version (dashboard_settings 'main')."""
     from .settings import load_settings
 
-    def build(s: "Store"):
+    def build(s):
         df = s.get("dashboard_settings")
         row = df[df["key"] == "main"]["value"] if not df.empty and "key" in df else []
         return load_settings(row.iloc[0] if len(row) else None)

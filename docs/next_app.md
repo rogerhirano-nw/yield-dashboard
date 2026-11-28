@@ -18,7 +18,12 @@ login). Ported so far: **Campaigns → Direct** (filters, triage, KPI strip,
 table, drawer) and **Priority flights** (TTD CPA monitor). Other tabs link to the old dashboard until ported.
 
 ## How it works
-- `next/api/data.py` — keeps every cache table in memory. A background thread
+- `next/api/data.py` — keeps every cache table in memory as a published
+  **snapshot**; a refresh builds the next snapshot off to the side (tables +
+  every view's prepared data) and swaps it in atomically, so requests never
+  wait on, or duplicate, a rebuild. Per-warmer timings are logged
+  (`warmer …: Ns`) and `/api/health` reports `warm_seconds`.
+  It A background thread
   checks Postgres' per-table write counters (`pg_stat_user_tables`) every 60 s
   and re-reads only tables that changed, in parallel; then runs each view's
   *warmer* (its prepared frame) so no request pays for it.
