@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import os
 import subprocess
 import sys
@@ -207,6 +208,22 @@ def store(e, row: dict) -> None:
 
 
 # ── builders ─────────────────────────────────────────────────────────────
+def failure_note(text: str) -> str:
+    """One readable line for the Tools tab from a failed script's output: the
+    ABORTING reason when there is one, a plain sentence for known GAM faults,
+    else the last line that says what went wrong — never a raw fault dump."""
+    lines = [x.strip() for x in (text or "").splitlines() if x.strip()]
+    for x in lines:
+        if x.startswith("ABORTING"):
+            return x.replace("ABORTING — ", "").replace("ABORTING", "").strip(" —")[:240]
+    if "NATIVE_CREATIVES" in (text or ""):
+        return "native creative: GAM can't make preview links for native creatives, so this line has to be shot by hand"
+    for x in reversed(lines):
+        if re.search(r"(Error|error|failed|!!)", x):
+            return re.sub(r"\s+", " ", x)[:240]
+    return (lines[-1] if lines else "failed")[:240]
+
+
 def _run(cmd: list[str], env: dict) -> subprocess.CompletedProcess:
     p = subprocess.run(cmd, env={**os.environ, **env}, cwd=REPO, text=True,
                        capture_output=True, timeout=1800)
@@ -227,10 +244,10 @@ def build_final(o: dict, work: Path) -> dict:
             "advertiser": adv, "campaign": camp, "start_date": o.get("start"),
             "end_date": o.get("end")}
     if p.returncode != 0 or not js.exists():
-        return {**base, "status": "failed", "note": (p.stderr or p.stdout)[-500:]}
+        return {**base, "status": "failed", "note": failure_note((p.stderr or "") + "\n" + (p.stdout or ""))}
     report = json.loads(js.read_text())
     ae = json.loads((REPO / "settings.json").read_text()).get("ae_names", {})
-    a = frw.derive(report, ae)
+    a = frw.derive(report, ae, o.get("order_name"))
     from build_final_report_xlsx import build
     safe = "".join(c for c in f"{a['advertiser']} {a['campaign']}" if c not in '/\\:*?"<>|')
     xlsx = work / f"{safe} final report.xlsx"
@@ -244,33 +261,102 @@ def build_final(o: dict, work: Path) -> dict:
             "summary_md": md.read_text() if md.exists() else None, "status": "ok"}
 
 
-def build_deck(li: dict, work: Path) -> dict:
+def capture_mode(line_name: str) -> str:
+    """How capture_screenshots should shoot a line. A pre-roll plays in the
+    article's video player. An interstitial can't be shot automatically: it
+    has no in-page slot, and shooting the page as it loads (tested 2026-11-28
+    on Apple Siri, 7496324356) gives eight clean article shots with no ad in
+    them — a deck that would look fine and prove nothing. So it's "manual"."""
+    n = (line_name or "").lower()
+    if "pre-roll" in n or "preroll" in n:
+        return "video"
+    if dl.derive_format(None, line_name or "") == "Interstitial":
+        return "manual"
+    return "article"
+
+
+def build_deck(lines: list[dict], work: Path, article: str = "") -> dict:
+    """One proof-of-placement deck for a campaign: every on-site line of the
+    order that's due, shot on the same article (the documented rule is one
+    deck per advertiser, not one per line). ``article``: a newsweek.com URL to
+    use as is (chosen by a person, so the page checks are reported but don't
+    block); blank = pick one automatically for the first line and reuse it."""
+    import shutil
+
     import screenshots_auto_spec as sas
-    shots = work / "shots"
-    p = _run([sys.executable, "scripts/capture_screenshots.py"],
-             {"CAPTURE_LINE_ITEM": li["line_item_id"], "CAPTURE_ARTICLE_URL": "auto",
-              "CAPTURE_OUT_DIR": str(shots), "CAPTURE_NO_GATE": "0"})
-    adv, camp = name_parts(li["order_name"])
-    base = {"kind": "deck", "order_id": li["order_id"], "line_item_id": li["line_item_id"],
-            "order_name": li["order_name"], "advertiser": adv,
-            "campaign": camp, "start_date": li.get("start"), "end_date": li.get("end")}
-    if p.returncode != 0 or not (shots / "manifest.json").exists():
-        return {**base, "status": "failed", "note": (p.stderr or p.stdout)[-500:]}
+    lines = lines if isinstance(lines, list) else [lines]
+    first = lines[0]
+    adv, camp = name_parts(first["order_name"])
+    starts = [x["start"] for x in lines if x.get("start")]
+    ends = [x["end"] for x in lines if x.get("end")]
+    base = {"kind": "deck", "order_id": first["order_id"],
+            "line_item_id": ",".join(x["line_item_id"] for x in lines),
+            "order_name": first["order_name"], "advertiser": adv, "campaign": camp,
+            "start_date": min(starts) if starts else None, "end_date": max(ends) if ends else None}
     ae = json.loads((REPO / "settings.json").read_text()).get("ae_names", {})
-    spec = sas.build_spec(shots, ae)
-    if not spec["shots"]:
-        return {**base, "status": "failed", "note": "no framed in-context shots"}
-    (shots / "spec.json").write_text(json.dumps(spec, ensure_ascii=False))
-    safe = "".join(c for c in spec["advertiser"] if c not in '/\\:*?"<>|')
-    pptx = work / f"{safe} - {li['line_item_id']} - Proof of Placement.pptx"
-    q = _run([sys.executable, "scripts/build_screenshots_deck.py",
-              str(shots / "spec.json"), str(pptx)], {})
+    merged = work / "deck"
+    merged.mkdir(parents=True, exist_ok=True)
+    url, done, fails = (article.strip() or "auto"), [], []
+    for li in lines:
+        if capture_mode(li.get("line_item_name") or "") == "manual":
+            fails.append(f"line {li['line_item_id']}: interstitial — it appears on its own trigger, "
+                         "so the automatic shoot can't capture it; shoot it by hand")
+            continue
+        shots = work / f"shots_{li['line_item_id']}"
+        p = _run([sys.executable, "scripts/capture_screenshots.py"],
+                 {"CAPTURE_LINE_ITEM": li["line_item_id"], "CAPTURE_ARTICLE_URL": url,
+                  "CAPTURE_OUT_DIR": str(shots), "CAPTURE_NO_GATE": "1" if article.strip() else "0",
+                  "CAPTURE_MODE": capture_mode(li.get("line_item_name") or "")})
+        if p.returncode != 0 or not (shots / "manifest.json").exists():
+            fails.append(f"line {li['line_item_id']}: " + failure_note((p.stderr or "") + "\n" + (p.stdout or "")))
+            continue
+        m = json.loads((shots / "manifest.json").read_text())
+        if url == "auto":
+            url = m.get("article_url") or "auto"  # the rest of the campaign on the same page
+        spec = sas.build_spec(shots, ae)
+        for sh in spec["shots"]:
+            shutil.copy(shots / sh["file"], merged / sh["file"])
+        if spec["shots"]:
+            done.append((li, spec, m))
+    if not done:
+        return {**base, "status": "failed", "note": "; ".join(fails) or "no framed in-context shots"}
+    spec = dict(done[0][1])
+    spec["shots"] = [sh for _, sp, _ in done for sh in sp["shots"]]
+    spec["facts"] = [["Line items", ", ".join(li["line_item_id"] for li, _, _ in done)] if f[0] == "Line item" else f
+                     for f in spec["facts"]]
+    (merged / "spec.json").write_text(json.dumps(spec, ensure_ascii=False))
+    safe = "".join(c for c in f"{spec['advertiser']} - {spec.get('campaign') or camp}" if c not in '/\\:*?"<>|')
+    pptx = work / f"{safe} - Proof of Placement.pptx"
+    q = _run([sys.executable, "scripts/build_screenshots_deck.py", str(merged / "spec.json"), str(pptx)], {})
     if q.returncode != 0 or not pptx.exists():
-        return {**base, "status": "failed", "note": (q.stderr or q.stdout)[-500:]}
-    m = json.loads((shots / "manifest.json").read_text())
-    note = f"Shot on {m.get('article_url', '')} · {len(spec['shots'])} slide(s)"
-    return {**base, "file_name": pptx.name, "file_bytes": pptx.read_bytes(),
+        return {**base, "status": "failed", "note": failure_note((q.stderr or "") + "\n" + (q.stdout or ""))}
+    page = done[0][2].get("article_url", "")
+    note = (f"Shot on {page} · {len(spec['shots'])} slide(s) · {len(done)} line item(s)"
+            + (" · article chosen by hand" if article.strip() else "")
+            + (f" · not shot: {'; '.join(fails)}" if fails else ""))
+    return {**base, "line_item_id": ",".join(li["line_item_id"] for li, _, _ in done),
+            "file_name": pptx.name, "file_bytes": pptx.read_bytes(),
             "summary_md": note, "note": note, "status": "ok"}
+
+
+def covered_lines(e) -> set[str]:
+    """Line items that already have a deck (a deck row lists its lines, comma separated)."""
+    import sqlalchemy as sa
+    with e.connect() as c:
+        rows = c.execute(sa.text("SELECT line_item_id FROM campaign_reports WHERE kind='deck' AND status='ok'"))
+        return {x.strip() for (v,) in rows for x in (v or "").split(",") if x.strip()}
+
+
+def lines_of_orders(client, order_ids: list[str]) -> list[dict]:
+    """Every on-site line of these orders (decks asked for by order id)."""
+    li_svc = client.GetService("LineItemService", version=V)
+    lis = _page(li_svc, "getLineItemsByStatement", f"orderId IN ({', '.join(order_ids)})")
+    o_svc = client.GetService("OrderService", version=V)
+    names = {str(o.id): o.name for o in _page(o_svc, "getOrdersByStatement", f"id IN ({', '.join(order_ids)})")}
+    return [{"order_id": str(li.orderId), "order_name": names.get(str(li.orderId), ""),
+             "line_item_id": str(li.id), "line_item_name": li.name,
+             "start": _d(getattr(li, "startDateTime", None)), "end": _d(getattr(li, "endDateTime", None))}
+            for li in lis if is_on_site_line(li.name)]
 
 
 def main() -> int:
@@ -282,6 +368,8 @@ def main() -> int:
     ap.add_argument("--line-items", default=os.environ.get("CR_LINE_ITEMS") or "")
     ap.add_argument("--force", action="store_true",
                     default=(os.environ.get("CR_FORCE") or "").lower() == "true")
+    ap.add_argument("--article", default=os.environ.get("CR_ARTICLE") or "",
+                    help="decks: shoot on this newsweek.com article instead of picking one")
     ap.add_argument("--max", type=int, default=25, help="cap per run (GAM + runner time)")
     a = ap.parse_args()
 
@@ -307,7 +395,9 @@ def main() -> int:
         keyf = lambda x: (x["order_id"], "")  # noqa: E731
         builder = build_final
     else:
-        if a.line_items.strip():
+        if a.orders.strip():
+            todo = lines_of_orders(client, [x.strip() for x in a.orders.replace(",", " ").split() if x.strip()])
+        elif a.line_items.strip():
             ids = [x.strip() for x in a.line_items.replace(",", " ").split() if x.strip()]
             li_svc = client.GetService("LineItemService", version=V)
             lis = _page(li_svc, "getLineItemsByStatement", f"id IN ({', '.join(ids)})")
@@ -321,27 +411,35 @@ def main() -> int:
                      "end": _d(getattr(li, "endDateTime", None))} for li in lis]
         else:
             todo = started_lines(client, start, end)
-        keyf = lambda x: (x["order_id"], x["line_item_id"])  # noqa: E731
-        builder = build_deck
+        if not a.force:
+            have = covered_lines(e)
+            todo = [x for x in todo if x["line_item_id"] not in have]
+        groups: dict = {}
+        for x in todo:
+            groups.setdefault(x["order_id"], []).append(x)
+        todo = list(groups.values())  # one deck per campaign
+        keyf = lambda g: (g[0]["order_id"], ",".join(x["line_item_id"] for x in g))  # noqa: E731
+        builder = lambda g, work: build_deck(g, work, a.article)  # noqa: E731
 
     print(f"{a.kind}: window {start} → {end}, {len(todo)} candidate(s)")
     done = ok = 0
     for item in todo:
         oid, lid = keyf(item)
-        if not a.force and already(e, a.kind, oid, lid):
+        if a.kind == "final" and not a.force and already(e, a.kind, oid, lid):
             print(f"  skip {oid} {lid} — already built")
             continue
         if done >= a.max:
             print(f"  stopping at --max {a.max}; the rest go on the next run")
             break
         done += 1
-        print(f"  build {a.kind} {oid} {lid} {item.get('order_name', '')[:90]}")
+        first = item[0] if isinstance(item, list) else item
+        print(f"  build {a.kind} {oid} {lid} {first.get('order_name', '')[:90]}")
         with tempfile.TemporaryDirectory() as td:
             try:
                 row = builder(item, Path(td))
             except Exception as ex:  # noqa: BLE001
                 row = {"kind": a.kind, "order_id": oid, "line_item_id": lid,
-                       "order_name": item.get("order_name"), "status": "failed",
+                       "order_name": first.get("order_name"), "status": "failed",
                        "note": f"{type(ex).__name__}: {ex}"[:500]}
         store(e, row)
         ok += row["status"] == "ok"

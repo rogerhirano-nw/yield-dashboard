@@ -190,6 +190,25 @@ def _vertical_slugs(order_name: str) -> list[str]:
     return slugs
 
 
+# Page `cat` values that count as each vertical. The site doesn't tag every
+# section the way its URL reads: all 12 recent articles in the /tech listing
+# (checked 2026-11-28) were cat=nwus-news, nwus-business or nwus-ai, never
+# nwus-technology, so the Tech vertical could never pass and every Apple /
+# BitDefender deck failed. Brand safety is still checked on every page.
+ACCEPTED_CATS = {
+    "technology": ["technology", "tech", "ai", "science", "business", "news"],
+}
+
+
+def accepted_cats(slugs: list[str]) -> list[str]:
+    out = []
+    for s in slugs:
+        for c in [s, *ACCEPTED_CATS.get(s, [])]:
+            if f"nwus-{c}" not in out:
+                out.append(f"nwus-{c}")
+    return out
+
+
 def gate_page(page, slugs: list[str], no_gate: bool) -> tuple[bool, str]:
     kvs = page.evaluate(PAGE_KVS_JS)
     cat = (kvs.get("cat") or [None])[0]
@@ -206,10 +225,10 @@ def gate_page(page, slugs: list[str], no_gate: bool) -> tuple[bool, str]:
     other_ax = [x for x in ax if x not in unsafe_ax]
 
     problems = []
-    if slugs and cat not in [f"nwus-{s}" for s in slugs]:
+    if slugs and cat not in accepted_cats(slugs):
         problems.append(
             f"wrong vertical: cat is {cat}, expected one of "
-            + ", ".join(f"nwus-{s}" for s in slugs)
+            + ", ".join(accepted_cats(slugs))
             + " (the section listing is cross-posted — only the page's KV counts)"
         )
     if bs != "y":
@@ -308,7 +327,7 @@ SECTION_PATHS = {
 ARTICLE_RE = re.compile(r"^https://www\.newsweek\.com/[a-z0-9-]+-\d{6,}$")
 
 
-def find_page(browser, slugs: list[str], tries: int = 15) -> str | None:
+def find_page(browser, slugs: list[str], tries: int = 25) -> str | None:
     """First recent article that passes both page tests (`--article-url auto`,
     used by the go-live decks in scripts/campaign_reports_auto.py)."""
     ctx = browser.new_context(viewport={"width": 1600, "height": 1000})
@@ -422,6 +441,7 @@ def main() -> int:
     print(f"  creatives: {len(creatives)}")
 
     shots, skipped = [], []
+    native: set = set()
     with sync_playwright() as pw:
         browser = pw.chromium.launch(args=["--disable-dev-shm-usage",
                                               "--autoplay-policy=no-user-gesture-required"])
@@ -458,6 +478,8 @@ def main() -> int:
                     url = lica_svc.getPreviewUrl(
                         int(args.line_item), int(cid), args.article_url)
                 except Exception as e:
+                    if "NATIVE_CREATIVES" in str(e):
+                        native.add(cid)
                     print(f"  !! getPreviewUrl({args.line_item},{cid}): {e}")
                     continue
 
@@ -519,7 +541,12 @@ def main() -> int:
                             frame = page.query_selector(
                                 'iframe[id^="google_ads_iframe"]')
                     if frame and not sticky:
-                        frame.scroll_into_view_if_needed()
+                        try:
+                            frame.scroll_into_view_if_needed(timeout=8000)
+                        except Exception as e:  # a hidden / zero-size slot can't be scrolled to
+                            print(f"  !! {cw}x{meta['h']} on {vname}: slot not reachable ({type(e).__name__}); skipped")
+                            ctx.close()
+                            continue
                         page.wait_for_timeout(1200)
                         page.evaluate(HIDE_OVERLAYS_JS)
 
@@ -602,6 +629,9 @@ def main() -> int:
         print("\nskipped (would not have served the client's creative):")
         for s in skipped:
             print(f"  - {s}")
+    if not shots and native:
+        print("  ABORTING — native creative: GAM can't make preview links for native "
+              "creatives, so this line has to be shot by hand", file=sys.stderr)
     return 0 if shots else 1
 
 

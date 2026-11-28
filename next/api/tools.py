@@ -85,7 +85,38 @@ def library(kind: str = Query(..., pattern="^(final|deck)$"), start: date | None
                 f"BETWEEN :s AND :e ORDER BY {col} DESC, advertiser"), c, params={"k": kind, "s": start, "e": end})
     except Exception:  # noqa: BLE001 — table not created yet
         df = pd.DataFrame()
-    return _clean({"start": start, "end": end, "rows": df.to_dict("records")})
+    if len(df):
+        # Rows stored before the order-name fix carry GAM's billing entity
+        # ("[nw] ADX") as advertiser and the order id as campaign.
+        import final_report_workbook as frw
+        bad = df["advertiser"].fillna("").str.startswith("[nw]") | (df["campaign"].astype(str) == df["order_id"].astype(str))
+        for i in df.index[bad]:
+            a = frw.derive({"order": {}, "line_items": []}, {}, df.at[i, "order_name"])
+            df.at[i, "advertiser"], df.at[i, "campaign"] = a["advertiser"], a["campaign"]
+    rows = df.to_dict("records")
+    if rows:
+        import campaign_reports_auto as cra
+        for r in rows:  # older rows stored the raw script output
+            if r.get("status") != "ok" and r.get("note"):
+                r["note"] = cra.failure_note(str(r["note"]))
+        if kind == "deck":
+            rows = _latest_decks(rows)
+    return _clean({"start": start, "end": end, "rows": rows})
+
+
+def _latest_decks(rows: list[dict]) -> list[dict]:
+    """Hide deck rows a newer row already covers: a line re-shot (or folded
+    into a per-campaign deck) shows once, as its newest result."""
+    seen: set[tuple[str, str]] = set()
+    keep = []
+    for r in sorted(rows, key=lambda x: str(x.get("created_at") or ""), reverse=True):
+        lines = {(str(r["order_id"]), x) for x in str(r.get("line_item_id") or "").split(",") if x}
+        if lines and lines <= seen:
+            continue
+        seen |= lines
+        keep.append(r)
+    col = "start_date"
+    return sorted(keep, key=lambda x: (str(x.get(col) or ""), str(x.get("advertiser") or "")), reverse=True)
 
 
 @router.get("/api/tools/file/{rid}")
@@ -119,7 +150,9 @@ def runs(key: str):
     if not gha.configured():
         return {"configured": False, "runs": []}
     try:
-        rs = gha.recent_runs(WORKFLOWS[key], n=6)
+        # Runs someone (or the schedule) started; pushes that touched the
+        # workflow file are code changes, not reports.
+        rs = [r for r in gha.recent_runs(WORKFLOWS[key], n=15) if r.get("event") != "push"][:6]
     except Exception as e:  # noqa: BLE001
         return {"configured": True, "runs": [], "error": "No runs yet." if "404" in str(e) else str(e)}
     return {"configured": True, "runs": [{**r, "label": gha.run_label(r)} for r in rs]}

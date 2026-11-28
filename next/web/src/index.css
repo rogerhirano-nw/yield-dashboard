@@ -335,3 +335,12 @@ textarea.json { width: 100%; font: 12.5px ui-monospace, Menlo, monospace; paddin
   .pager--top button { width: 34px; height: 34px; font-size: 17px; }
   .chart-dates { font-size: 10px; }
 }
+
+/* Tools review (2026-11-28) */
+.fail-note { color: var(--state-critical); font-size: 13px; margin-top: 2px; }
+.pick { margin-top: 6px; font-size: 13px; }
+.pick > summary { cursor: pointer; color: var(--text-secondary); }
+.pick-row { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.pick-row input { flex: 1; min-width: 220px; font: inherit; padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-1); }
+.dt.edit td.missing { background: var(--state-warning-surface); }
+.dt.edit td.missing input::placeholder { color: var(--state-warning); }

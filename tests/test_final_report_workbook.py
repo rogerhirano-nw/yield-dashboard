@@ -44,3 +44,13 @@ def test_derive_falls_back_to_line_item_name():
     assert a["advertiser"] == "Americal Hospital Dubai"
     assert a["campaign"] == "American Hospital Dubai Interview AI Health Summit 2026"
     assert a["seller"] == "Amit Shah"
+
+
+def test_derive_uses_the_soap_order_name_when_rest_gave_only_the_id():
+    # The two "[nw] ADX — <order id>" reports (2026-11): REST returned the order
+    # as its id, so the advertiser fell back to the GAM billing entity.
+    from final_report_workbook import derive
+    report = {"order": {"name": "4224978217", "advertiser": "[nw] ADX"}, "line_items": [{"name": "Short_name"}]}
+    name = "Newsweek_PG_Entertainment_ADX_DV360_Omnicom_OMD_AppleTv-Nocturne-Q127_US_Interstitial_$16_Team-USA_ILee"  # as in GAM
+    a = derive(report, {"ILee": "Ivy Lee"}, name)
+    assert a["advertiser"] == "AppleTv" and a["campaign"] == "Nocturne Q127" and a["seller"] == "Ivy Lee"

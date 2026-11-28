@@ -19,6 +19,7 @@ Prints the workbook path. Runbook: docs/final_report.md.
 from __future__ import annotations
 
 import json
+import re
 import os
 import sys
 from datetime import date
@@ -35,14 +36,17 @@ def _words(tok: str) -> str:
     return " ".join(tok.replace("-", " ").split())
 
 
-def convention_name(report: dict) -> str:
+def convention_name(report: dict, order_name: str | None = None) -> str:
     """The first name that follows the 14-field standard: the order's, else its
     first line item's. The report JSON's order name can be just the id (the
     REST order lookup doesn't always return a name), and line items carry the
     same convention."""
-    names = [(report.get("order") or {}).get("name") or ""]
+    # The SOAP order name (passed by the daily job) first: the REST report can
+    # return the order as just its id, and then the advertiser fell back to the
+    # GAM billing entity ("[nw] ADX") with the order id as the campaign.
+    names = [order_name or "", (report.get("order") or {}).get("name") or ""]
     names += [li.get("name") or "" for li in report.get("line_items") or []]
-    return next((n for n in names if len(n.split("_")) >= 14), names[0])
+    return next((n for n in names if len(n.split("_")) >= 14), next((n for n in names if n), ""))
 
 
 def _d(s: str):
@@ -56,12 +60,16 @@ def _fmt(d: date) -> str:
     return f"{d.day} {d:%b %Y}"
 
 
-def derive(report: dict, ae_names: dict) -> dict:
-    name = convention_name(report)
+def derive(report: dict, ae_names: dict, order_name: str | None = None) -> dict:
+    name = convention_name(report, order_name)
     tok = name.split("_")
     adv = _words(tok[7]) if len(tok) > 8 else (report.get("order") or {}).get("advertiser", "")
     camp = _words(tok[8]) if len(tok) > 8 else name
-    seller_tok = tok[-1] if len(tok) >= 14 else ""
+    if len(tok) > 8 and re.fullmatch(r"[A-Z]{2}(-[A-Z]{2})*", tok[8]) and " " in adv:
+        # A name one field short: advertiser and campaign share token 7 and the
+        # geo sits in the campaign slot ("…_OMD_AppleTv-Nocturne-Q127_US_…").
+        adv, camp = adv.split(" ", 1)
+    seller_tok = tok[-1] if len(tok) >= 14 or (len(tok) >= 9 and tok[-1] in ae_names) else ""
     seller = ae_names.get(seller_tok, seller_tok)
     lis = report.get("line_items") or []
     starts = [d for d in (_d(li.get("start")) for li in lis) if d]
