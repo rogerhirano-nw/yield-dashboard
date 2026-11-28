@@ -147,7 +147,7 @@ def story_html(art: dict, creative_png: Path | None, w: int, h: int, where: str)
 def fullscreen_html(creative_png: Path) -> str:
     return f"""<!doctype html><html><head><meta charset="utf-8"><style>
  html,body{{margin:0;background:#000;height:100%}}
- img{{position:absolute;inset:0;width:{VW}px;height:{VH}px;object-fit:cover}}
+ img{{position:absolute;inset:0;width:{VW}px;height:{VH}px;object-fit:contain}}  /* 9:16 art on a taller screen: never crop it */
  .adl{{position:absolute;top:54px;left:16px;font:600 11px Inter,Helvetica,sans-serif;letter-spacing:.08em;
        text-transform:uppercase;color:#fff;background:rgba(0,0,0,.45);padding:4px 8px;border-radius:6px}}
 </style></head><body><img src="{_png_data(creative_png)}"><div class="adl">Advertisement</div></body></html>"""
