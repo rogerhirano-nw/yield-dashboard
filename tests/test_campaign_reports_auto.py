@@ -45,6 +45,15 @@ def test_capture_mode_from_the_line_name():
     assert capture_mode("Newsweek_Direct_Health_NA_NA_NA_NA_Bayer_Campaign_US_Display_$15_Team-USA_BKaretny") == "article"
 
 
+def test_apple_news_lines_route_to_the_renderer():
+    from types import SimpleNamespace as N
+    ph = lambda *wh: N(creativePlaceholders=[N(size=N(width=w, height=h)) for w, h in wh])
+    assert cra.is_apple_news_line("Newsweek_Direct_Health_x_eClinicalWorks_Conf_US_AppleNews_IO1_Team-USA_BK")
+    assert cra.is_apple_news_line("x_Display_SO1", ph((1242, 699), (1242, 2208)))
+    assert not cra.is_apple_news_line("x_Display_SO1", ph((300, 250), (970, 250)))
+    assert cra.is_deck_line("x_AppleNews_SO1") and not cra.is_deck_line("x_Newsletter-Bulletin_SO1")
+
+
 def test_apple_news_sizes_are_off_site():
     from types import SimpleNamespace as N
     ph = lambda *wh: N(creativePlaceholders=[N(size=N(width=w, height=h)) for w, h in wh])

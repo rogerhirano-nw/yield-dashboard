@@ -22,6 +22,11 @@ SHOT = re.compile(r"(?P<li>\d+)_(?P<cid>\d+)_(?P<size>\d+x\d+)_(?P<dev>[a-z]+)_c
 PLACEMENT = {"970x250": "Billboard", "728x90": "Leaderboard", "300x250": "Medium rectangle",
              "300x600": "Half page", "320x50": "Mobile banner", "300x50": "Mobile banner",
              "160x600": "Skyscraper", "1x1": "Interstitial", "2x1": "Interstitial"}
+# Apple News sizes (3x iPhone / 2x iPad pixels): capture_apple_news.py
+AN_PLACEMENT = {"1242x699": "In-article banner", "1536x864": "In-article banner",
+                "1242x322": "Banner", "1536x264": "Banner", "900x750": "Medium rectangle",
+                "300x250": "Medium rectangle", "1242x2208": "Full-screen interstitial",
+                "1536x2048": "Full-screen interstitial"}
 
 
 def build_spec(shots_dir: Path, ae_names: dict) -> dict:
@@ -35,6 +40,8 @@ def build_spec(shots_dir: Path, ae_names: dict) -> dict:
     seller = ae_names.get(tok[-1], "") if len(tok) >= 14 else ""
     page = re.sub(r"^https?://(www\.)?", "", m.get("article_url", "")).split("?")[0]
     shots = []
+    apple = m.get("surface") == "apple_news"
+
     def order(p):  # desktop first; names the pattern doesn't know (e.g. a second "_t2" frame) last
         m = SHOT.match(p.name)
         return (m is None, bool(m) and m["dev"] != "desktop", p.name)
@@ -43,22 +50,29 @@ def build_spec(shots_dir: Path, ae_names: dict) -> dict:
         g = SHOT.match(f.name)
         if not g:
             continue
-        device = g["dev"].capitalize()
-        kind = PLACEMENT.get(g["size"], "Ad")
+        device = "Apple News" if apple else g["dev"].capitalize()
+        kind = (AN_PLACEMENT if apple else PLACEMENT).get(g["size"], "Ad")
         sh = {"size": g["size"], "device": device,
-              "title": f"{kind} on {device.lower()}",
+              "title": f"{kind} on {'Apple News (iPhone)' if apple else device.lower()}",
               "file": f.name,
-              "alt": f"{adv} {g['size']} {kind.lower()} on a Newsweek article, {device.lower()}"}
+              "alt": (f"{adv} {g['size']} {kind.lower()} rendered in a Newsweek story as Apple News shows it, iPhone"
+                      if apple else f"{adv} {g['size']} {kind.lower()} on a Newsweek article, {device.lower()}")}
         base = f.name[:-len("_context_framed.png")]
         if (shots_dir / f"{base}_clip.mp4").exists() and (shots_dir / f"{base}_context.png").exists():
             sh["clip"], sh["poster"] = f"{base}_clip.mp4", f"{base}_context.png"
+        r = (m.get("rendered") or {}).get(base)
+        if r:  # Apple News: say exactly what this is
+            sh["verified"] = f"rendered from GAM creative {r.get('creative') or g['cid']} · not an in-app capture"
         v = (m.get("verified") or {}).get(base)
         if v:  # what GAM's own ad tag said this slot served: the slide's evidence
             sh["verified"] = f"GAM line {v.get('line_item')} · creative {v.get('creative') or g['cid']}"
         shots.append(sh)
     spec = {"advertiser": adv, "campaign": camp, "captured": m.get("captured", ""),
             "page_url": page,
-            "summary_note": "Every creative on the line, shot in context on a live newsweek.com article.",
+            "summary_note": ("Apple News ads serve inside Apple's News app, which can't be captured from the web. "
+                             "Each slide is the line's creative exactly as GAM serves it, rendered into a Newsweek "
+                             "story laid out the way Apple News shows it on iPhone." if apple else
+                             "Every creative on the line, shot in context on a live newsweek.com article."),
             "facts": [["Advertiser", adv], ["Campaign", camp], ["GAM order", m.get("order_id", "")],
                       ["Line item", m.get("line_item_id", "")], ["Page", page]],
             "shots": shots}
