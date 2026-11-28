@@ -189,9 +189,7 @@ INTERSTITIAL_PROBE_JS = """
   }).slice(0, 4).map((e) => ({tag: e.tagName.toLowerCase(), id: e.id, cls: String(e.className).slice(0, 50),
       z: getComputedStyle(e).zIndex, w: Math.round(e.getBoundingClientRect().width), h: Math.round(e.getBoundingClientRect().height)}));
   return {slot, layers, ad_iframes: ifr.length,
-          // Only the interstitial's own slot counts: a large layer can be the
-          // site's menu drawer (seen on mobile 2026-11-28). Layers are logged.
-          seen: slot.some((f) => f.vis && f.w > 50 && f.h > 50)};
+          slot_seen: slot.some((f) => f.vis && f.w > 50 && f.h > 50)};
 }
 """
 
@@ -321,25 +319,36 @@ def _special_shots(page, args, out: Path, cid, meta, vname, is_mobile, shots):
         # the reader's first scroll (docs/article_sponsor_logo.md), then covers
         # the page. Scroll with real wheel events, watch for it, and only shoot
         # once it's on screen — a deck of pages without the ad proves nothing.
+        # How it shows up varies by load (all seen 2026-11-28 on 7496324356):
+        # in the GPT slot iframe; as a Flashtalking layer the creative injects
+        # into the page (ftdiv…, z-index max) while the slot stays 0x0; or in
+        # Newsweek's own interstitial wrapper (…_container / …_drawer). So:
+        # the slot showing, or any large layer that wasn't there before the
+        # first scroll. It also closes again (on further scrolling or a timer),
+        # so stop scrolling the moment it's there and shoot promptly.
         page.evaluate("window.scrollTo(0, 0)")
         page.wait_for_timeout(2500)
-        info = None
+        sig = lambda l: (l["tag"], l["id"], l["cls"])  # noqa: E731
+        baseline = {sig(l) for l in page.evaluate(INTERSTITIAL_PROBE_JS)["layers"]}
+        seen = None
         for step in range(10):
             page.mouse.move(vw_of(page) // 2, 300)
             page.mouse.wheel(0, 300)
-            page.wait_for_timeout(1800)
-            info = page.evaluate(INTERSTITIAL_PROBE_JS)
-            print(f"     interstitial probe {step}: seen={info['seen']} slot={info['slot']} "
-                  f"layers={info['layers'][:2]} ad_iframes={info['ad_iframes']}")
-            if info["seen"]:
+            for _ in range(4):  # check often: it can come and go within seconds
+                page.wait_for_timeout(500)
+                info = page.evaluate(INTERSTITIAL_PROBE_JS)
+                new = [l for l in info["layers"] if sig(l) not in baseline]
+                if info["slot_seen"] or new:
+                    seen = "slot" if info["slot_seen"] else f"layer {new[0]['id'] or new[0]['cls']}"
+                    break
+            print(f"     interstitial probe {step}: seen={seen} slot={info['slot']} "
+                  f"new_layers={new[:2]} baseline={len(baseline)}")
+            if seen:
                 break
-        if not info or not info["seen"]:
+        if not seen:
             print(f"  !! {base}: the interstitial never appeared after scrolling")
             return
-        # It fades in: a shot right after the slot shows is still the page
-        # (desktop, 2026-11-28); 4 s later it fills the screen.
-        page.wait_for_timeout(4000)
-        for i, wait in enumerate((0, 4000)):
+        for i, wait in enumerate((2000, 3500)):
             page.wait_for_timeout(wait)
             page.evaluate(HIDE_OVERLAYS_JS)
             tag = base + ("" if i == 0 else "_t2")
