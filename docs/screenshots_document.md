@@ -310,3 +310,29 @@ the capture script skips it rather than shoot a house ad), close crops are not
 part of the deliverable (above), and the homepage/section row is only worth a
 slide if the client asks. Cut the slides the capture didn't produce instead of
 leaving "awaiting capture" placeholders in a deck that is otherwise done.
+
+## Apple News lines
+
+Apple News ads (ad unit `applenews.newsweek`) serve inside Apple's News app, which
+no web capture can reach. A line counts as Apple News when its name says AppleNews,
+or when every size it serves is an Apple size: 1242x699, 1242x322, 900x750,
+1242x2208, the 1536-wide iPad twins, or the 111x111 logo. These lines go to
+`scripts/capture_apple_news.py`. Dispatch `capture_apple_news.yml` with a line item
+id, or let the daily deck job route them there automatically.
+
+How it renders a line:
+
+- **The creative.** GAM's preview of an Apple News creative returns Apple's
+  ad-template JSON (`TemplateType: ImageAsset`). Its `PortraitFile` image is the
+  artwork, and that image is what goes on the slide.
+- **The story around it.** The image is laid into a recent Newsweek story,
+  page-tested like the web decks, and styled the way Apple News shows it on iPhone:
+  - banners and rectangles sit in-article;
+  - the 1242x2208 interstitial fills the screen, fitted rather than cropped.
+
+  The result is framed on an iPhone.
+- **Sizes not shot.** iPad sizes fold into their iPhone twin. 111x111 logos and 1x1
+  sponsorship templates are listed as not shot.
+
+The summary slide and every footer say these are renders ("rendered from GAM
+creative … · not an in-app capture"). Never present them as captures from the app.
