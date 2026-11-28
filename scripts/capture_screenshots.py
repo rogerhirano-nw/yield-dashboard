@@ -44,6 +44,8 @@ import argparse
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -226,9 +228,38 @@ VERIFIED: dict = {}     # shot tag -> what GPT said about the slot we shot
 
 def _served(page, line_item: str, cid: str) -> dict | None:
     for sl in page.evaluate(GPT_SLOTS_JS) or []:
-        if sl.get("li") == str(line_item) and (sl.get("cr") in (None, str(cid))):
+        if sl.get("li") == str(line_item) or sl.get("cr") == str(cid):
             return sl
     return None
+
+
+EXACT_SLOT_JS = """
+([w, h]) => {
+  const slots = (window.googletag && googletag.pubads) ? googletag.pubads().getSlots() : [];
+  for (const fr of document.querySelectorAll('iframe[id^="google_ads_iframe"]')) {
+    if (fr.getAttribute('width') != String(w) || fr.getAttribute('height') != String(h)) continue;
+    const r = fr.getBoundingClientRect();
+    if (r.width < 2) continue;
+    let div = fr.closest('[id]'); while (div && !slots.some(s => s.getSlotElementId() === div.id)) div = div.parentElement && div.parentElement.closest('[id]');
+    const sl = div ? slots.find(s => s.getSlotElementId() === div.id) : null;
+    const ri = sl ? sl.getResponseInformation() : null;
+    return {div: div ? div.id : null, frame: fr.id, path: sl ? sl.getAdUnitPath() : null,
+            li: ri && ri.lineItemId != null ? String(ri.lineItemId) : null,
+            cr: ri && ri.creativeId != null ? String(ri.creativeId) : null};
+  }
+  return null;
+}
+"""
+
+
+def _exact_size_slot(page, line_item: str, w: int, h: int):
+    """The old rule, as a fallback: the ad iframe with the creative's exact size.
+    Rejected when GPT says that slot served a different line (a house ad)."""
+    hit = page.evaluate(EXACT_SLOT_JS, [w, h])
+    if not hit or (hit.get("li") and hit["li"] != str(line_item)):
+        return None, hit
+    el = page.query_selector(f'[id="{hit["frame"]}"]')
+    return el, hit
 
 
 def _find_served_slot(page, line_item: str, cid: str, sticky: bool, budget_ms: int = 24_000):
@@ -726,6 +757,21 @@ def main() -> int:
                     # Find the slot GPT says served THIS line's creative and shoot
                     # that one; if none did, say what the page served instead.
                     frame, sl = _find_served_slot(page, args.line_item, cid, sticky)
+                    confirmed = frame is not None
+                    if frame is None:  # GPT didn't name our line: exact-size iframe, unconfirmed
+                        others = sl
+                        frame, hit = _exact_size_slot(page, args.line_item, cw, meta["h"])
+                        if frame is not None:
+                            try:
+                                frame.scroll_into_view_if_needed(timeout=8000)
+                            except Exception:  # noqa: BLE001
+                                pass
+                            page.wait_for_timeout(700)
+                            sl = {"div": hit.get("div"), "path": hit.get("path"), "li": hit.get("li"), "cr": hit.get("cr")}
+                            print(f"     {cw}x{meta['h']}: GPT didn't report this line; shooting the exact-size "
+                                  f"slot {hit.get('div')} (unconfirmed)")
+                        else:
+                            sl = others
                     page.evaluate(HIDE_OVERLAYS_JS)
                     if frame is None:
                         others = [f"{x['path'].split('/')[-1]}: line {x['li']}" for x in (sl or []) if x.get("li")][:5]
@@ -754,7 +800,8 @@ def main() -> int:
                     shots.append(ctx_path.name)
                     if crop_path.exists():
                         shots.append(crop_path.name)
-                    VERIFIED[tag] = {"slot": sl["div"], "ad_unit": sl.get("path"), "line_item": sl["li"], "creative": sl.get("cr")}
+                    if confirmed:
+                        VERIFIED[tag] = {"slot": sl["div"], "ad_unit": sl.get("path"), "line_item": sl["li"], "creative": sl.get("cr")}
                     exact, hidden = True, page.evaluate(HIDE_OVERLAYS_JS)
 
                     # A bare screenshot reads as a cropped page. The framed
@@ -772,7 +819,8 @@ def main() -> int:
                     except Exception as e:
                         print(f"     device frame skipped: {e}")
 
-                    print(f"  shot {tag}: verified — GPT slot {sl['div']} served line {sl['li']} creative {sl.get('cr')}")
+                    print(f"  shot {tag}: " + (f"verified — GPT slot {sl['div']} served line {sl['li']} creative {sl.get('cr')}"
+                                                 if confirmed else f"exact-size slot {sl.get('div')}, not confirmed by GPT"))
                 except Exception as e:
                     print(f"  !! {cid}/{vname}: {e}")
                 finally:
