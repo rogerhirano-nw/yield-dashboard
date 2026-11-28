@@ -449,7 +449,9 @@ def main() -> int:
                      "end": _d(getattr(li, "endDateTime", None))} for li in lis]
         else:
             todo = started_lines(client, start, end)
-        if not a.force:
+        # Only the daily window skips lines that already have a deck; asking for
+        # specific orders / line items means "build this one now".
+        if not a.force and not (a.orders.strip() or a.line_items.strip()):
             have = covered_lines(e)
             todo = [x for x in todo if x["line_item_id"] not in have]
         groups: dict = {}
