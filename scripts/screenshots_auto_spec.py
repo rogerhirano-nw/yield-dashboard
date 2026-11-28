@@ -21,7 +21,7 @@ REPO = Path(__file__).resolve().parent.parent
 SHOT = re.compile(r"(?P<li>\d+)_(?P<cid>\d+)_(?P<size>\d+x\d+)_(?P<dev>[a-z]+)_context_framed\.png$")
 PLACEMENT = {"970x250": "Billboard", "728x90": "Leaderboard", "300x250": "Medium rectangle",
              "300x600": "Half page", "320x50": "Mobile banner", "300x50": "Mobile banner",
-             "160x600": "Skyscraper", "1x1": "Interstitial"}
+             "160x600": "Skyscraper", "1x1": "Interstitial", "2x1": "Interstitial"}
 
 
 def build_spec(shots_dir: Path, ae_names: dict) -> dict:

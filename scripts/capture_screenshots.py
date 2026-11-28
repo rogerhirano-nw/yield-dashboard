@@ -189,7 +189,9 @@ INTERSTITIAL_PROBE_JS = """
   }).slice(0, 4).map((e) => ({tag: e.tagName.toLowerCase(), id: e.id, cls: String(e.className).slice(0, 50),
       z: getComputedStyle(e).zIndex, w: Math.round(e.getBoundingClientRect().width), h: Math.round(e.getBoundingClientRect().height)}));
   return {slot, layers, ad_iframes: ifr.length,
-          seen: slot.some((f) => f.vis && f.w > 50 && f.h > 50) || layers.length > 0};
+          // Only the interstitial's own slot counts: a large layer can be the
+          // site's menu drawer (seen on mobile 2026-11-28). Layers are logged.
+          seen: slot.some((f) => f.vis && f.w > 50 && f.h > 50)};
 }
 """
 
@@ -334,8 +336,10 @@ def _special_shots(page, args, out: Path, cid, meta, vname, is_mobile, shots):
         if not info or not info["seen"]:
             print(f"  !! {base}: the interstitial never appeared after scrolling")
             return
-        page.wait_for_timeout(1500)
-        for i, wait in enumerate((0, 3000)):
+        # It fades in: a shot right after the slot shows is still the page
+        # (desktop, 2026-11-28); 4 s later it fills the screen.
+        page.wait_for_timeout(4000)
+        for i, wait in enumerate((0, 4000)):
             page.wait_for_timeout(wait)
             page.evaluate(HIDE_OVERLAYS_JS)
             tag = base + ("" if i == 0 else "_t2")
