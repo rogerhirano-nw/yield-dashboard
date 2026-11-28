@@ -216,6 +216,8 @@ def failure_note(text: str) -> str:
     for x in lines:
         if x.startswith("ABORTING"):
             return x.replace("ABORTING — ", "").replace("ABORTING", "").strip(" —")[:240]
+    if "PREVIEW_PROGRAMM" in (text or ""):
+        return "programmatic line: GAM can't make preview links for programmatic (PG / PD) line items, so this line has to be shot by hand"
     if "NATIVE_CREATIVES" in (text or ""):
         return "native creative: GAM can't make preview links for native creatives, so this line has to be shot by hand"
     for x in reversed(lines):
@@ -311,7 +313,8 @@ def build_deck(lines: list[dict], work: Path, article: str = "") -> dict:
         p = _run([sys.executable, "scripts/capture_screenshots.py"],
                  {"CAPTURE_LINE_ITEM": li["line_item_id"], "CAPTURE_ARTICLE_URL": url,
                   "CAPTURE_OUT_DIR": str(shots), "CAPTURE_NO_GATE": "1" if article.strip() else "0",
-                  "CAPTURE_MODE": capture_mode(li.get("line_item_name") or "")})
+                  "CAPTURE_MODE": capture_mode(li.get("line_item_name") or ""),
+                  "CAPTURE_ONE_PER_SIZE": "1"})
         if p.returncode != 0 or not (shots / "manifest.json").exists():
             return li, None, failure_note((p.stderr or "") + "\n" + (p.stdout or ""))
         return li, shots, None
@@ -348,7 +351,15 @@ def build_deck(lines: list[dict], work: Path, article: str = "") -> dict:
     if not done:
         return {**base, "status": "failed", "note": "; ".join(fails) or "no framed in-context shots"}
     spec = dict(done[0][1])
-    spec["shots"] = [sh for _, sp, _ in done for sh in sp["shots"]]
+    seen_sd: set = set()
+    spec["shots"] = []
+    for _, sp, _ in done:  # one slide per size x device for the campaign (39 -> a handful for PepsiCo)
+        for sh in sp["shots"]:
+            k = (sh["size"], sh["device"])
+            if k in seen_sd and not sh.get("clip"):
+                continue
+            seen_sd.add(k)
+            spec["shots"].append(sh)
     spec["facts"] = [["Line items", ", ".join(li["line_item_id"] for li, _, _ in done)] if f[0] == "Line item" else f
                      for f in spec["facts"]]
     (merged / "spec.json").write_text(json.dumps(spec, ensure_ascii=False))
@@ -450,27 +461,40 @@ def main() -> int:
 
     print(f"{a.kind}: window {start} → {end}, {len(todo)} candidate(s)")
     done = ok = 0
+    todo_run = []
     for item in todo:
         oid, lid = keyf(item)
         if a.kind == "final" and not a.force and already(e, a.kind, oid, lid):
             print(f"  skip {oid} {lid} — already built")
             continue
-        if done >= a.max:
+        if len(todo_run) >= a.max:
             print(f"  stopping at --max {a.max}; the rest go on the next run")
             break
-        done += 1
+        todo_run.append(item)
+
+    def run_one(item):
+        oid, lid = keyf(item)
         first = item[0] if isinstance(item, list) else item
-        print(f"  build {a.kind} {oid} {lid} {first.get('order_name', '')[:90]}")
+        print(f"  build {a.kind} {oid} {lid} {first.get('order_name', '')[:90]}", flush=True)
         with tempfile.TemporaryDirectory() as td:
             try:
-                row = builder(item, Path(td))
+                return builder(item, Path(td))
             except Exception as ex:  # noqa: BLE001
-                row = {"kind": a.kind, "order_id": oid, "line_item_id": lid,
-                       "order_name": first.get("order_name"), "status": "failed",
-                       "note": f"{type(ex).__name__}: {ex}"[:500]}
-        store(e, row)
-        ok += row["status"] == "ok"
-        print(f"    -> {row['status']} {row.get('file_name') or row.get('note', '')[:200]}")
+                return {"kind": a.kind, "order_id": oid, "line_item_id": lid,
+                        "order_name": first.get("order_name"), "status": "failed",
+                        "note": f"{type(ex).__name__}: {ex}"[:500]}
+
+    # Decks: three campaigns at a time (each line is its own browser); final
+    # reports stay one at a time (GAM report quota).
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    done = ok = 0
+    with ThreadPoolExecutor(max_workers=3 if a.kind == "deck" else 1) as ex:
+        for fut in as_completed([ex.submit(run_one, it) for it in todo_run]):
+            row = fut.result()
+            store(e, row)
+            done += 1
+            ok += row["status"] == "ok"
+            print(f"    -> {row['status']} {row.get('file_name') or row.get('note', '')[:200]}", flush=True)
     print(f"{ok} of {done} built")
     return 0 if ok == done else 1
 

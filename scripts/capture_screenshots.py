@@ -522,7 +522,10 @@ def find_page(browser, slugs: list[str], tries: int = 25) -> str | None:
     page = ctx.new_page()
     cands: list[str] = []
     try:
-        for path in [SECTION_PATHS[x] for x in slugs if x in SECTION_PATHS] or ["/"]:
+        # No vertical in the order name: a neutral section, never the homepage
+        # (it led a PepsiCo Foundation deck onto a Trump approval-rating story).
+        neutral = ["/travel", "/personal-finance", "/business", "/culture"]
+        for path in [SECTION_PATHS[x] for x in slugs if x in SECTION_PATHS] or neutral:
             try:
                 page.goto("https://www.newsweek.com" + path,
                           wait_until="domcontentloaded", timeout=60_000)
@@ -541,6 +544,10 @@ def find_page(browser, slugs: list[str], tries: int = 25) -> str | None:
             except Exception as e:  # noqa: BLE001
                 print(f"  page finder: {u}: {e}")
                 continue
+            if ok and not slugs:
+                cat = (page.evaluate(PAGE_KVS_JS).get("cat") or [""])[0] or ""
+                if re.search(r"news|politic|world|crime", cat):
+                    ok, detail = False, detail + f"  [no vertical: {cat} is too newsy]"
             print(f"  page finder: {u}\n     {detail.splitlines()[0]}{'' if ok else '  -> no'}")
             if ok:
                 return u
@@ -630,6 +637,7 @@ def main() -> int:
 
     shots, skipped = [], []
     native: set = set()
+    programmatic: set = set()
     with sync_playwright() as pw:
         browser = pw.chromium.launch(args=["--disable-dev-shm-usage",
                                               "--autoplay-policy=no-user-gesture-required"])
@@ -644,6 +652,13 @@ def main() -> int:
             args.article_url = found
             print(f"  article  : {found} (picked automatically)")
 
+        if os.environ.get("CAPTURE_ONE_PER_SIZE") == "1":
+            by_size: dict = {}
+            for cid_, meta_ in creatives.items():
+                by_size.setdefault((meta_["w"], meta_["h"]), (cid_, meta_))
+            if len(by_size) < len(creatives):
+                print(f"  one creative per size: {len(by_size)} of {len(creatives)}")
+            creatives = {c: m for c, m in by_size.values()}
         for cid, meta in creatives.items():
             cw = meta["w"]
             for vname, vw, vh, is_mobile in VIEWPORTS:
@@ -668,6 +683,8 @@ def main() -> int:
                 except Exception as e:
                     if "NATIVE_CREATIVES" in str(e):
                         native.add(cid)
+                    if "PREVIEW_PROGRAMM" in str(e):
+                        programmatic.add(cid)
                     print(f"  !! getPreviewUrl({args.line_item},{cid}): {e}")
                     continue
 
@@ -791,6 +808,9 @@ def main() -> int:
     if not shots and args.mode == "interstitial":
         print("  ABORTING — interstitial: it didn't appear after scrolling the page, so there's "
               "nothing to show; shoot it by hand", file=sys.stderr)
+    if not shots and programmatic:
+        print("  ABORTING — programmatic line: GAM can't make preview links for programmatic "
+              "(PG / PD) line items, so this line has to be shot by hand", file=sys.stderr)
     if not shots and native:
         print("  ABORTING — native creative: GAM can't make preview links for native "
               "creatives, so this line has to be shot by hand", file=sys.stderr)
