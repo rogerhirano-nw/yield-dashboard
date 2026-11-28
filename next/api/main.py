@@ -20,7 +20,53 @@ from .data import settings, store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 app = FastAPI(title="Newsweek AdOps", docs_url="/api/docs", openapi_url="/api/openapi.json")
-app.add_middleware(GZipMiddleware, minimum_size=1024)
+log = logging.getLogger("next.cache")
+
+# Read-only views are a pure function of (published snapshot, ET date, URL), so
+# each is built once and replayed until the next refresh publishes a new
+# snapshot (which starts with an empty cache). Excluded: anything that reads
+# Postgres or GitHub directly, or reports live state.
+_NO_CACHE = ("/api/health", "/api/tools", "/api/settings", "/api/reload", "/api/docs", "/api/openapi")
+_MAX_CACHED = 400
+
+
+def _cache_key(request) -> str:
+    from .campaigns import today_et
+    q = "&".join(sorted(request.url.query.split("&"))) if request.url.query else ""
+    return f"{today_et()}|{request.url.path}?{q}"
+
+
+@app.middleware("http")
+async def _cache_and_headers(request, call_next):
+    from fastapi.responses import Response
+    path = request.url.path
+    if path.startswith("/assets/"):  # content-hashed by Vite: safe to keep forever
+        resp = await call_next(request)
+        resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return resp
+    cacheable = (request.method == "GET" and path.startswith("/api/") and not path.startswith(_NO_CACHE))
+    if not cacheable:
+        resp = await call_next(request)
+        if not path.startswith("/api/"):
+            resp.headers["Cache-Control"] = "no-cache"  # index.html: always pick up a new build
+        return resp
+    st = store()
+    snap, key = st.snap, _cache_key(request)
+    hit = snap.responses.get(key)
+    if hit is not None:
+        status, body, ctype = hit
+        return Response(body, status_code=status, media_type=ctype, headers={"X-Cache": "hit"})
+    resp = await call_next(request)
+    if resp.status_code != 200 or st.snap is not snap or len(snap.responses) >= _MAX_CACHED:
+        return resp
+    body = b"".join([chunk async for chunk in resp.body_iterator])
+    ctype = resp.headers.get("content-type", "application/json")
+    snap.responses[key] = (200, body, ctype)
+    headers = {k: v for k, v in resp.headers.items() if k.lower() not in ("content-length", "content-type")}
+    return Response(body, status_code=200, media_type=ctype, headers={**headers, "X-Cache": "miss"})
+
+
+app.add_middleware(GZipMiddleware, minimum_size=1024)  # added last = outermost: compresses cached bodies too
 WEB = Path(__file__).resolve().parents[1] / "web" / "dist"
 
 
@@ -84,6 +130,27 @@ app.include_router(tools.router)
 from . import config  # noqa: E402
 
 app.include_router(config.router)
+
+_PREWARM = ["/api/campaigns", "/api/pmp", "/api/meta"]  # what the landing page asks for
+
+
+def _prewarm() -> None:
+    """After each publish, request the landing page's views from ourselves so
+    the first visitor gets them from the cache."""
+    import os
+
+    import requests
+    port = os.environ.get("PORT") or os.environ.get("WEBSITES_PORT") or "8000"
+    for u in _PREWARM:
+        try:
+            t = time.time()
+            r = requests.get(f"http://127.0.0.1:{port}{u}", timeout=120)
+            log.info("prewarmed %s: %s in %.1fs", u, r.status_code, time.time() - t)
+        except Exception as e:  # noqa: BLE001 — a missed prewarm only costs the first visitor
+            log.info("prewarm %s failed: %s", u, e)
+
+
+store().on_publish.append(_prewarm)
 
 if WEB.exists():
     app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")

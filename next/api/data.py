@@ -65,6 +65,7 @@ class Snapshot:
         self.frames = frames
         self.version = version
         self._derived: dict[str, object] = {}
+        self.responses: dict[str, tuple[int, bytes, str]] = {}  # main.py response cache, per snapshot
         self._locks: dict[str, threading.Lock] = {}
         self._guard = threading.Lock()
 
@@ -96,6 +97,7 @@ class Store:
         self._refresh_lock = threading.Lock()  # background loop vs /api/reload
         self._ready = threading.Event()
         self.warmers: list[Callable[["Snapshot"], object]] = []
+        self.on_publish: list[Callable[[], object]] = []  # run in a thread after each swap
 
     @property
     def frames(self) -> dict[str, pd.DataFrame]:
@@ -157,6 +159,8 @@ class Store:
         self.warm_seconds = round(time.time() - t0, 1)
         log.info("published version %d, warm in %.1fs", nxt.version, self.warm_seconds)
         self._ready.set()
+        for f in self.on_publish:
+            threading.Thread(target=f, daemon=True, name="on-publish").start()
         return stale
 
     def start(self) -> None:
