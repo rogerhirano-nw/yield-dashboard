@@ -298,10 +298,6 @@ def build_deck(lines: list[dict], work: Path, article: str = "") -> dict:
     merged.mkdir(parents=True, exist_ok=True)
     url, done, fails = (article.strip() or "auto"), [], []
     for li in lines:
-        if capture_mode(li.get("line_item_name") or "") == "manual":
-            fails.append(f"line {li['line_item_id']}: interstitial — it appears on its own trigger, "
-                         "so the automatic shoot can't capture it; shoot it by hand")
-            continue
         shots = work / f"shots_{li['line_item_id']}"
         p = _run([sys.executable, "scripts/capture_screenshots.py"],
                  {"CAPTURE_LINE_ITEM": li["line_item_id"], "CAPTURE_ARTICLE_URL": url,
