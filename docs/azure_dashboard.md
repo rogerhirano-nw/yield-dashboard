@@ -20,14 +20,19 @@ which the 2h `st.cache_data` hides.
 
 ## Configuration
 - Startup command (since 2026-11-28, the FastAPI + React app — `docs/next_app.md`):
-  `python -m uvicorn next.api.main:app --host 0.0.0.0 --port 8000 --workers 1`.
+  `PYTHONPATH=/home/site/wwwroot/pydeps python -m uvicorn next.api.main:app --host 0.0.0.0 --port 8000 --workers 1`.
   **Rollback** to the Streamlit app (still in the package):
-  `az webapp config set -g rg-adops-supermetrics-prod -n adops --startup-file "python -m streamlit run dashboard.py --server.port 8000 --server.address 0.0.0.0 --server.headless true"`.
+  `az webapp config set -g rg-adops-supermetrics-prod -n adops --startup-file "PYTHONPATH=/home/site/wwwroot/pydeps python -m streamlit run dashboard.py --server.port 8000 --server.address 0.0.0.0 --server.headless true"`.
   `adops-next` (same plan, same login) stays as a staging copy of the new app.
 - Web sockets **on** (Streamlit needs them), Always On **on** (no sleeping).
 - App settings: `DATABASE_URL` (same Azure Postgres URL as the GitHub secret),
-  `SCM_DO_BUILD_DURING_DEPLOYMENT=true` (Oryx installs `requirements.txt` on
-  deploy), `WEBSITES_PORT=8000`.
+  `SCM_DO_BUILD_DURING_DEPLOYMENT=false` (the deploy workflow ships the Python
+  packages pre-installed in `pydeps/`; the server used to pip-install for up to
+  25 min), `WEBSITES_PORT=8000`.
+- Health check path `/api/health` (503 when no data is loaded or the 60 s
+  refresh loop has stalled >10 min). It works behind the Entra login with no
+  exclusion. Alert `alert-adops-unhealthy` emails `ag-adops-email` when it
+  fails.
 - **Tools tab** (final reports, screenshot decks): app setting
   `GITHUB_DISPATCH_TOKEN` is a **Key Vault reference**,
   `@Microsoft.KeyVault(SecretUri=https://nw-adops-sched-kv.vault.azure.net/secrets/github-dispatch-token/)`,
