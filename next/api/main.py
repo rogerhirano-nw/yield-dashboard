@@ -33,7 +33,14 @@ def _telemetry() -> None:
     os.environ.setdefault("OTEL_PYTHON_FASTAPI_EXCLUDED_URLS", "api/health,assets/.*,favicon.ico")
     try:
         from azure.monitor.opentelemetry import configure_azure_monitor
-        configure_azure_monitor(logger_name="next")
+        # Live Metrics is off: it holds a long-poll to livediagnostics.monitor.azure.com
+        # that times out with a traceback in the container log, and nobody watches it.
+        configure_azure_monitor(logger_name="next", enable_live_metrics=False)
+        # The Azure SDK logs every telemetry upload (with headers) at INFO under
+        # the root logger's INFO level, burying real errors in the container log.
+        for name in ("azure", "azure.core.pipeline.policies.http_logging_policy",
+                     "azure.monitor.opentelemetry.exporter"):
+            logging.getLogger(name).setLevel(logging.WARNING)
     except Exception:  # noqa: BLE001 — telemetry must never stop the app
         logging.getLogger("next").exception("Application Insights not configured")
 
