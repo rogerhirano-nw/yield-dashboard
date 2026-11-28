@@ -53,6 +53,10 @@ jobs:
           app-name: adops-next
           publish-profile: ${{ secrets.AZURE_NEXT_PUBLISH_PROFILE }}
           package: app.zip
+          # Replace wwwroot wholesale: a leftover Oryx build (output.tar.zst +
+          # oryx-manifest.toml) made every start unpack an unused venv for minutes.
+          clean: true
+          type: zip
       - name: Wait for the app to come back
         run: |
           for i in $(seq 1 40); do

@@ -55,6 +55,10 @@ jobs:
           app-name: adops
           publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
           package: app.zip
+          # Replace wwwroot wholesale: a leftover Oryx build (output.tar.zst +
+          # oryx-manifest.toml) made every start unpack an unused venv for minutes.
+          clean: true
+          type: zip
       - name: Wait for the app to come back
         # Unauthenticated requests get 401 from the Entra login in front of the
         # app; anything but 5xx/000 means the container is up again.
