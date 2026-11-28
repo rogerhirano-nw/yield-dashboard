@@ -92,6 +92,7 @@ class Store:
         self.marks: dict[str, int] = {}
         self.loaded_at: float | None = None
         self.warm_seconds: float | None = None
+        self.last_check: float | None = None  # last successful poll of Postgres
         self._refresh_lock = threading.Lock()  # background loop vs /api/reload
         self._ready = threading.Event()
         self.warmers: list[Callable[["Snapshot"], object]] = []
@@ -130,6 +131,7 @@ class Store:
 
     def _refresh(self, force: bool) -> list[str]:
         marks = self._marks()
+        self.last_check = time.time()
         cur = self.snap
         stale = [t for t in TABLES if force or t not in cur.frames
                  or marks.get(t, -1) != self.marks.get(t, -2)]

@@ -47,8 +47,9 @@ cd next/web && npm install && npm run dev                           # React dev 
 ## Deploy
 Push to `main` touching `next/**` (or dispatch `deploy_next.yml`): builds the
 React app, zips it with the repo, deploys to web app **`adops-next`** (plan
-`nw-adops-yield-plan`, startup `python -m uvicorn next.api.main:app --host
-0.0.0.0 --port 8000`). App settings: `DATABASE_URL` is a Key Vault reference
+`nw-adops-yield-plan`, startup `PYTHONPATH=/home/site/wwwroot/pydeps python -m
+uvicorn next.api.main:app --host 0.0.0.0 --port 8000 --workers 1`; Python
+packages are pip-installed by the workflow into `pydeps/`, not on the server). App settings: `DATABASE_URL` is a Key Vault reference
 to `yield-db-url`; Entra auth copied from `adops` (same app registration, its
 redirect URIs include adops-next). Secret: `AZURE_NEXT_PUBLISH_PROFILE`.
 

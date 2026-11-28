@@ -3,11 +3,12 @@
 #
 # Target: https://adops.azurewebsites.net (Entra login), web app `adops`, plan
 # `nw-adops-yield-plan` (B2 Linux, East US 2), RG `rg-adops-supermetrics-prod`.
-# The React app is built here and shipped as next/web/dist; Oryx pip-installs
-# requirements.txt and the app starts
-#   python -m uvicorn next.api.main:app --host 0.0.0.0 --port 8000
+# The React app (next/web/dist) and the Python packages (pydeps/) are both
+# built here and shipped ready to run — SCM_DO_BUILD_DURING_DEPLOYMENT=false on
+# the app, so the server does no pip install. The app starts
+#   PYTHONPATH=/home/site/wwwroot/pydeps python -m uvicorn next.api.main:app --host 0.0.0.0 --port 8000 --workers 1
 # Rollback: set the startup command back to
-#   python -m streamlit run dashboard.py --server.port 8000 --server.address 0.0.0.0 --server.headless true
+#   PYTHONPATH=/home/site/wwwroot/pydeps python -m streamlit run dashboard.py --server.port 8000 --server.address 0.0.0.0 --server.headless true
 # (dashboard.py is still in the package).
 # Auth: the web app's publish profile in secret AZURE_WEBAPP_PUBLISH_PROFILE
 # (deploy-only, this app only). Runbook: docs/azure_dashboard.md
@@ -36,10 +37,17 @@ jobs:
       - name: Build the React app
         working-directory: next/web
         run: npm ci && npm run build
-      - name: Package source + built web app
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12", cache: pip }
+      - name: Install Python packages into pydeps/ (shipped ready to run)
+        # Built here instead of by Oryx on the server: the plan's shared cores
+        # took up to 25 min to pip install. The startup command puts pydeps/ on
+        # PYTHONPATH.
+        run: pip install --no-compile --target pydeps -r requirements.txt
+      - name: Package source + built web app + pydeps
         run: |
           git archive --format=zip -o app.zip HEAD
-          zip -qr app.zip next/web/dist
+          zip -qr app.zip next/web/dist pydeps
           ls -lh app.zip
       - name: Deploy to App Service
         uses: azure/webapps-deploy@v3
