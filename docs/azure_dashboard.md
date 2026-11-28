@@ -21,8 +21,14 @@ which the 2h `st.cache_data` hides.
 ## Configuration
 - Startup command (since 2026-11-28, the FastAPI + React app — `docs/next_app.md`):
   `PYTHONPATH=/home/site/wwwroot/pydeps python -m uvicorn next.api.main:app --host 0.0.0.0 --port 8000 --workers 1`.
-  **Rollback:** revert the bad PR on `main` (the deploy runs on merge), or for an
-  emergency push the last good commit to a branch and dispatch `deploy_dashboard_azure.yml` on it. The Streamlit app was removed 2026-11-28; tag `streamlit-final` has it.
+  **Rollback:** revert the bad PR on `main` (the deploy runs on merge). Faster, in an
+  emergency: every deploy is kept as a zip in Kudu `/home/data/SitePackages/`
+  (https://adops.scm.azurewebsites.net → Debug console); write the name of the last good
+  zip into `packagename.txt` there and restart the app.
+- **Runs from package** (`WEBSITE_RUN_FROM_PACKAGE=1`, both apps, since 2026-11-28):
+  wwwroot is the deployed zip mounted read-only. Nothing may write into it (the app
+  doesn't). Before this, files the running container held open survived a "clean"
+  deploy — a half-deleted `pydeps/pyarrow` crashed the next start (#470). The Streamlit app was removed 2026-11-28; tag `streamlit-final` has it.
   `adops-next` (same plan, same login) stays as a staging copy of the new app.
 - Always On **on** (no sleeping). Web sockets are on but no longer needed (Streamlit used them).
 - App settings: `DATABASE_URL` (same Azure Postgres URL as the GitHub secret),
