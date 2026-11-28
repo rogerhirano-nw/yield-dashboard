@@ -67,6 +67,12 @@ def _dv(st: Store) -> dict:
             cur, prior = dl.attention_current_and_prior(by_li, col)
             out["attn"], out["attn_prior"] = cur, prior
             out["attn_series"] = dl.attention_daily_series_by_li(by_li, col)
+            by_order = (a.dropna(subset=["order_name"]).groupby(["order_name", "date"], as_index=False)
+                        .agg(attention_index=("attention_index", "mean")))
+            bo, pbo = dl.attention_current_and_prior(by_order, "order_name")
+            bn, pbn = dl.attention_current_and_prior(by_li, "line_item_name")
+            out["attn_by_order"] = dl.merge_lookups(bo, bn)
+            out["attn_prior_by_order"] = dl.merge_lookups(pbo, pbn)
             by_date = a.groupby("date")["attention_index"].mean().sort_index()
             out["attn_by_date"] = [float(x) for x in by_date.tail(7)]
             out["attn_mean"] = float(by_date.mean()) if len(by_date) else None
@@ -86,6 +92,11 @@ def _dv(st: Store) -> dict:
                 cur, prior = dl.ivt_share_with_prior(g, col, lab)
                 out[k], out[f"{k}_prior"] = cur, prior
                 out[f"{k}_series"] = dl.ivt_daily_series_by_li(g, col, lab)
+            for k, lab in (("sivt", "Fraud/SIVT"), ("givt", "Fraud/GIVT")):
+                co, cpo = dl.ivt_share_with_prior(g, "order_name", lab)
+                cn, cpn = dl.ivt_share_with_prior(g, "line_item_name", lab)
+                out[f"{k}_by_order"] = dl.merge_lookups(co, cn)
+                out[f"{k}_prior_by_order"] = dl.merge_lookups(cpo, cpn)
             tot = v.groupby("date")["monitored_ads"].sum()
             for k, lab in (("sivt", "Fraud/SIVT"), ("givt", "Fraud/GIVT")):
                 fr = v[v["traffic_validity"] == lab].groupby("date")["monitored_ads"].sum()
@@ -398,6 +409,30 @@ def _clean(x):
     return x
 
 
+def filtered_direct(seller="All", advertiser=(), format=(), status=None, team=(), manager=()):
+    """The Direct frame under the Campaigns filters (None status → the default statuses)."""
+    st = store()
+    cfg = settings(st)
+    df = _prepared(st)
+    if df.empty:
+        return df
+    if status is None:
+        opts = set(df["status"].dropna())
+        status = [x for x in cfg.get("default_statuses", ["Delivering", "Upcoming"]) if x in opts]
+    status = [x for x in status if x]
+    ae, am = cfg.get("ae_names", {}), cfg.get("account_managers", {}) or {}
+    by_name = {ae.get(code, code): a for code, a in am.items() if a}
+    v = df
+    if seller and seller != "All":
+        v = v[v["seller_ae"] == seller]
+    for col, sel in (("advertiser", advertiser), ("ad_format", format), ("status", status), ("team", team)):
+        if sel:
+            v = v[v[col].isin(list(sel))]
+    if manager:
+        v = v[v["seller_ae"].fillna("").map(by_name).fillna("Unassigned").replace("", "Unassigned").isin(list(manager))]
+    return v
+
+
 @router.get("/api/campaigns")
 def campaigns(seller: str = "All", advertiser: list[str] = Query([]), format: list[str] = Query([]),
               status: list[str] | None = Query(None), team: list[str] = Query([]),
@@ -411,17 +446,10 @@ def campaigns(seller: str = "All", advertiser: list[str] = Query([]), format: li
     defaults = [x for x in cfg.get("default_statuses", ["Delivering", "Upcoming"]) if x in status_opts]
     if status is None:
         status = defaults
+    status = [x for x in status if x]  # "" = explicitly no status filter
     ae, am = cfg.get("ae_names", {}), cfg.get("account_managers", {}) or {}
     am_by_name = {ae.get(code, code): a for code, a in am.items() if a}
-
-    v = df
-    if seller and seller != "All":
-        v = v[v["seller_ae"] == seller]
-    for col, sel in (("advertiser", advertiser), ("ad_format", format), ("status", status), ("team", team)):
-        if sel:
-            v = v[v[col].isin(sel)]
-    if manager:
-        v = v[v["seller_ae"].fillna("").map(am_by_name).fillna("Unassigned").replace("", "Unassigned").isin(manager)]
+    v = filtered_direct(seller, advertiser, format, status, team, manager)
 
     tri = _triage(v, cfg)
     flagged = set().union(*tri.values()) if tri else set()

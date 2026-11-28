@@ -54,9 +54,11 @@ redirect URIs include adops-next). Secret: `AZURE_NEXT_PUBLISH_PROFILE`.
 3. Add the React view; link the tab.
 4. **Prove parity** on prod data with a script like
    `next/scripts/parity_campaigns.py` (runs the old view headless and compares).
-   Campaigns: triage counts and all nine KPI values + trend chips identical
+   Campaigns: triage counts and all nine KPI values + trend chips identical;
+   PMP: floor banner, the four KPI tiles, deal mix, momentum 9 (2↑ 7↓), no
+   delivery 30 (26 active), stale 245, table 11 of 328 — all identical
    (2026-11-28).
 5. When every tab is ported: point `adops` at this app, retire `dashboard.py`.
 
-Remaining: Campaigns → PMP section; By site/size;
+Remaining: By site/size;
 By DSP; Magnite; Pubmatic; OpenSincera; Tools; Configure (settings editor).

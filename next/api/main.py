@@ -51,6 +51,11 @@ from . import campaigns  # noqa: E402  (registers /api/campaigns routes)
 app.include_router(campaigns.router)
 store().warmers.append(campaigns._prepared)
 
+from . import pmp  # noqa: E402
+
+app.include_router(pmp.router)
+store().warmers.append(pmp.warm)
+
 if WEB.exists():
     app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
 
