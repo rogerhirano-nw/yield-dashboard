@@ -283,3 +283,21 @@ pre.md { white-space: pre-wrap; background: var(--surface-1); border: 1px solid 
 .dt.edit td { padding: 3px 4px; } .dt.edit input { width: 100%; min-width: 90px; font: inherit; text-align: right; border: 1px solid transparent; background: transparent; padding: 4px 6px; }
 .dt.edit input:focus { border-color: var(--border); background: var(--surface-1); outline: none; }
 @media (max-width: 640px) { .run { grid-template-columns: 1fr; } .fld.wide { grid-column: auto; } }
+
+/* Configure */
+.config p code, .cfg-h code { font-size: 11.5px; color: var(--text-muted); }
+.savebar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--surface-0); padding: 8px 0; border-bottom: 1px solid var(--border); }
+.savebar .btn-primary { margin: 0; } .savebar .btn-primary:disabled { opacity: .4; }
+.savebar select { font: inherit; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-1); }
+.cfg-sec { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.cfg-sec > summary { padding: 12px 14px; cursor: pointer; font: 400 19px var(--font-display); }
+.cfg-item { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr); gap: 14px; padding: 12px 14px; border-top: 1px solid var(--border); }
+.cfg-item.changed { background: var(--state-warning-surface); }
+.cfg-h .muted { font-size: 12.5px; margin-top: 2px; }
+.kv { display: grid; gap: 4px; }
+.kv-row { display: grid; grid-template-columns: 1fr auto 1fr auto; gap: 6px; align-items: center; }
+.kv-row input, .num-in, .txt-in { font: inherit; padding: 5px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-0); min-width: 0; }
+.kv-row .x { border: 0; background: none; color: var(--text-muted); }
+.kv .fbtn { justify-self: start; }
+textarea.json { width: 100%; font: 12.5px ui-monospace, Menlo, monospace; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-0); }
+@media (max-width: 760px) { .cfg-item { grid-template-columns: 1fr; } }

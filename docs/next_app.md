@@ -68,4 +68,13 @@ Entra cookie alone would otherwise authorise a cross-site POST), and the TAG
 IVT monthly numbers + downloads. adops-next has its own
 `GITHUB_DISPATCH_TOKEN` Key Vault reference.
 
-Remaining: Configure (settings editor).
+**Configure** is ported (`next/api/config.py` + `Config.tsx`): a generic
+editor over `dashboard_settings` 'main' (map / list / scalar / JSON by shape,
+grouped in `SECTIONS`). Each save keeps the previous document as
+`main_prev_<UTC timestamp>` (last 10) with a Restore picker, then forces a data
+reload so every view re-prepares; "Reload data now" replaces the old
+Clear-cache button. Writes need the same CSRF header as Tools.
+
+**Every tab is ported.** Next: point https://adops.azurewebsites.net at this app
+(swap the `adops` web app's startup command + deploy workflow to `next/`, or
+move the hostname), then retire `dashboard.py`.
