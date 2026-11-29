@@ -112,13 +112,18 @@ def _dt(d) -> str:
         return ""
 
 
+# Stories for the "More From Newsweek" feed around a native card: real
+# headlines (a heading inside the link, never an image caption), and nothing
+# hard-news or political beside a client's ad.
 RELATED_JS = """
 () => {
+  const hard = /trump|biden|harris|vance|election|midterm|democrat|republican|gop|senate|congress|supreme court|conservative|liberal|abortion|immigra|ice |deport|war|ukrain|russia|israel|gaza|iran|shoot|killed|dead|death|murder|crime|police|arrest|lawsuit|attack|crash|outage/i;
   const seen = new Set([location.href.split('?')[0]]), out = [];
   for (const a of document.querySelectorAll('a[href*="newsweek.com/"]')) {
     const href = a.href.split('?')[0], img = a.querySelector('img');
-    const t = (a.innerText || (img && img.alt) || '').trim().split('\\n').filter((x) => x.length > 30)[0];
-    if (!img || !t || seen.has(href) || !/-\\d{6,}$/.test(href)) continue;
+    const h = a.querySelector('h1,h2,h3,h4,[class*="title"],[class*="headline"]');
+    const t = ((h && h.innerText) || '').trim().replace(/^Image for article:\\s*/i, '');
+    if (!img || t.length < 30 || seen.has(href) || !/-\\d{6,}$/.test(href) || hard.test(t)) continue;
     const src = img.currentSrc || img.src || '';
     if (!/^https?:/.test(src)) continue;
     seen.add(href); out.push({title: t.slice(0, 110), image: src});
@@ -365,7 +370,8 @@ def main() -> int:
         if any(m.get("kind") == "native" for _, m in todo.values()):
             # "More From Newsweek" cards: real stories, read while the real pages are loaded.
             related = page.evaluate(RELATED_JS)
-            for path in [cs.SECTION_PATHS[x] for x in slugs if x in cs.SECTION_PATHS] + ["/"]:
+            neutral = ["/travel", "/personal-finance", "/business", "/culture"]
+            for path in [cs.SECTION_PATHS[x] for x in slugs if x in cs.SECTION_PATHS] + neutral:
                 if len(related) >= 3:
                     break
                 try:
@@ -427,6 +433,7 @@ def main() -> int:
             else:
                 html_ = fullscreen_html(cre)
             page.set_content(html_, wait_until="networkidle", timeout=60_000)
+            page.evaluate("() => window.scrollTo(0, 0)")
             if m["kind"] != "native" and 'id="ad"' in html_:
                 page.evaluate("() => document.getElementById('ad').scrollIntoView({block: 'center'})")
             page.wait_for_timeout(800)
