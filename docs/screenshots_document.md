@@ -331,8 +331,15 @@ How it renders a line:
   - the 1242x2208 interstitial fills the screen, fitted rather than cropped.
 
   The result is framed on an iPhone.
-- **Sizes not shot.** iPad sizes fold into their iPhone twin. 111x111 logos and 1x1
-  sponsorship templates are listed as not shot.
+- **Sponsorship templates (1x1).** Newsweek's 1x1 sponsorship templates hold a
+  plain `AdImage`. A **Native** template (`AdImage` + `Headline`) renders as a
+  promoted-article card: "Ad by <advertiser>", headline and square thumbnail, in the
+  "More From Newsweek" feed under a story, matched to the Genpact in-app screenshot.
+  The other cards in that feed are real headlines from the vertical's section page,
+  never hard news or politics. Billboard and Bottom Banner images render in-article.
+- **Sizes not shot.** iPad sizes fold into their iPhone twin. Sponsor logos (111x111,
+  or the 1x1 Logo template) are listed as not shot, because there's no example of
+  where Apple places them.
 
 The in-app look (status bar over the text, no app header, two floating round
 buttons, a small blue "Ad" pill in the ad's corner, banners edge to edge, the
