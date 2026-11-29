@@ -29,6 +29,23 @@ AN_PLACEMENT = {"1242x699": "In-article banner", "1536x864": "In-article banner"
                 "1536x2048": "Full-screen interstitial"}
 
 
+def find_seller(names: list[str], ae_names: dict) -> str:
+    """The seller for the deck's closing slide: the AE code that follows the
+    Team-USA / Team-INTL token, else a name's last token, looked up in
+    settings.json `ae_names`. Never keyed on the name having exactly 14 parts:
+    some real orders have 13 (Newsweek_PG_Entertainment_..._AppleTv-12-12-12-Q127_
+    US_Interstitial_$16_Team-USA_ILee merges advertiser and campaign into one
+    token), and the old `len(tok) >= 14` rule dropped their seller slide."""
+    for n in names:
+        tok = (n or "").split("_")
+        for i, t in enumerate(tok[:-1]):
+            if t.lower().startswith("team-") and tok[i + 1] in ae_names:
+                return ae_names[tok[i + 1]]
+        if len(tok) > 1 and tok[-1] in ae_names:
+            return ae_names[tok[-1]]
+    return ""
+
+
 def build_spec(shots_dir: Path, ae_names: dict) -> dict:
     m = json.loads((shots_dir / "manifest.json").read_text())
     conv = next((n for n in (m.get("order_name") or "", m.get("line_item_name") or "")
@@ -37,7 +54,7 @@ def build_spec(shots_dir: Path, ae_names: dict) -> dict:
     words = lambda t: " ".join(t.replace("-", " ").split())  # noqa: E731
     adv = words(tok[7]) if len(tok) > 8 else m.get("order_name", "")
     camp = words(tok[8]) if len(tok) > 8 else (m.get("line_item_name") or "")
-    seller = ae_names.get(tok[-1], "") if len(tok) >= 14 else ""
+    seller = find_seller([m.get("order_name") or "", m.get("line_item_name") or ""], ae_names)
     page = re.sub(r"^https?://(www\.)?", "", m.get("article_url", "")).split("?")[0]
     shots = []
     apple = m.get("surface") == "apple_news"
