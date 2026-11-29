@@ -1,5 +1,5 @@
 name: Capture Apple News placements
-run-name: "Apple News · line item ${{ inputs.line_item || 'push test' }}"
+run-name: "Apple News · line item ${{ inputs.line_item }}"
 
 # Renders an Apple News line's creatives (from their GAM previews) into a
 # Newsweek story laid out as Apple News shows it, framed on an iPhone, and
