@@ -350,3 +350,34 @@ from GAM's own line-item stats.
 
 The summary slide and every footer say these are renders ("rendered from GAM
 creative … · not an in-app capture"). Never present them as captures from the app.
+
+## Programmatic (PG / PD) lines
+
+GAM can't make a preview link for a programmatic line (`PREVIEW_PROGRAMMATIC`).
+Its creatives come from the buyer's DSP, and the API holds only placeholder
+"Programmatic" creatives with no artwork. The deck job therefore reports these
+lines as needing a hand shot.
+
+The real ads are on the line's **Creative review** tab in the GAM UI (switch the
+Status filter between Unreviewed and Allowed to see them all). Open each ad's
+details and save the full-size render as `<W>x<H>.png` in one folder. Then run:
+
+```
+python scripts/place_creatives.py --images DIR --line-item <id> --order-id <id> \
+    --order-name "<order name>" [--article-url auto] \
+    --flight "MM/DD/YYYY To MM/DD/YYYY" --impressions N --clicks N
+```
+
+The script:
+
+- picks a recent article in the vertical, with the same page tests as every deck;
+- loads a fresh page for each size;
+- removes that GPT slot so GAM can't render over it, puts the creative image in
+  the slot, and shoots and frames it;
+- keeps desktop to desktop sizes and phones to phone sizes.
+
+Build the deck from the output folder with `screenshots_auto_spec.py` +
+`build_screenshots_deck.py` as usual. Every slide footer says "placed in slot …,
+not served", and the summary explains why.
+
+First used for BitDefender Tech Savvy (order 4190775255), 2026-11-28.
