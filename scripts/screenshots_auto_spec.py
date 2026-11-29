@@ -76,6 +76,10 @@ def build_spec(shots_dir: Path, ae_names: dict) -> dict:
             "facts": [["Advertiser", adv], ["Campaign", camp], ["GAM order", m.get("order_id", "")],
                       ["Line item", m.get("line_item_id", "")], ["Page", page]],
             "shots": shots}
+    if apple:
+        spec["cover_footer"] = f"Rendered {m.get('captured', '')} · Apple News"
+        spec["summary_title"] = "What ran, and how it appears in Apple News"
+        spec["facts"] = [["Story", page] if f[0] == "Page" else f for f in spec["facts"]]
     dv = m.get("delivery") or {}
     if apple and dv:  # Apple News decks carry delivery beside the shots, as the AE decks do
         flight = " To ".join(x for x in (dv.get("start"), dv.get("end")) if x)
