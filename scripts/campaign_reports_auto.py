@@ -89,12 +89,47 @@ def is_report_order(order_id: str, name: str) -> bool:
     return str(order_id) not in EXCLUDED_ORDERS and (name or "").startswith(ORDER_PREFIXES)
 
 
-def is_on_site_line(name: str) -> bool:
-    """A line a newsweek.com screenshot can show: not Apple News, not a newsletter."""
+# Apple News ad sizes (banner 1242x699, logo 111x111): they run in the Apple
+# News app, never in a newsweek.com slot, so a web screenshot can't show them.
+APPLE_NEWS_SIZES = {(1242, 699), (111, 111), (1242, 322), (1242, 2208), (900, 750),
+                    (1536, 864), (1536, 264), (1536, 2048)}
+
+
+def _placeholder_sizes(li) -> set:
+    out = set()
+    for cp in (getattr(li, "creativePlaceholders", None) or []):
+        sz = getattr(cp, "size", None)
+        if sz is not None:
+            out.add((int(getattr(sz, "width", 0) or 0), int(getattr(sz, "height", 0) or 0)))
+    return out
+
+
+def is_apple_news_line(name: str, li=None) -> bool:
+    """Runs in the Apple News app: named so, or every size it serves is an Apple News size."""
+    if re.search(r"apple[-_ ]?news", name or "", re.I):
+        return True
+    sizes = _placeholder_sizes(li) if li is not None else set()
+    return bool(sizes) and sizes <= APPLE_NEWS_SIZES
+
+
+def is_deck_line(name: str, li=None) -> bool:
+    """A line a deck can show: on newsweek.com, or in Apple News (rendered). Not a newsletter."""
     n = (name or "").lower()
     if "newsletter" in n or "bulletin" in n:
         return False
-    return dl.derive_format(None, name or "") != "Apple News"
+    return True
+
+
+def is_on_site_line(name: str, li=None) -> bool:
+    """A line a newsweek.com screenshot can show: not Apple News (by name, or
+    because every size it serves is an Apple News size), not a newsletter."""
+    n = (name or "").lower()
+    if "newsletter" in n or "bulletin" in n:
+        return False
+    if dl.derive_format(None, name or "") == "Apple News":
+        return False
+    sizes = _placeholder_sizes(li) if li is not None else set()
+    return not (sizes and sizes <= APPLE_NEWS_SIZES)
 
 
 def name_parts(name: str) -> tuple[str, str]:
@@ -165,9 +200,9 @@ def started_lines(client, start: date, end: date) -> list[dict]:
     out = []
     for li in lis:
         oid = str(li.orderId)
-        if is_report_order(oid, names.get(oid, "")) and is_on_site_line(li.name):
+        if is_report_order(oid, names.get(oid, "")) and is_deck_line(li.name, li):
             out.append({"order_id": oid, "order_name": names[oid], "line_item_id": str(li.id),
-                        "line_item_name": li.name,
+                        "line_item_name": li.name, "apple_news": is_apple_news_line(li.name, li),
                         "start": _d(getattr(li, "startDateTime", None)),
                         "end": _d(getattr(li, "endDateTime", None))})
     return out
@@ -310,6 +345,13 @@ def build_deck(lines: list[dict], work: Path, article: str = "") -> dict:
 
     def shoot(li: dict, url: str):
         shots = work / f"shots_{li['line_item_id']}"
+        if li.get("apple_news"):  # in Apple's app, not newsweek.com: rendered from the GAM creative
+            p = _run([sys.executable, "scripts/capture_apple_news.py"],
+                     {"CAPTURE_LINE_ITEM": li["line_item_id"], "CAPTURE_OUT_DIR": str(shots),
+                      "CAPTURE_ARTICLE_URL": url})
+            if p.returncode != 0 or not (shots / "manifest.json").exists():
+                return li, None, failure_note((p.stderr or "") + "\n" + (p.stdout or ""))
+            return li, shots, None
         p = _run([sys.executable, "scripts/capture_screenshots.py"],
                  {"CAPTURE_LINE_ITEM": li["line_item_id"], "CAPTURE_ARTICLE_URL": url,
                   "CAPTURE_OUT_DIR": str(shots), "CAPTURE_NO_GATE": "1" if article.strip() else "0",
@@ -325,7 +367,8 @@ def build_deck(lines: list[dict], work: Path, article: str = "") -> dict:
     url = article.strip() or ARTICLE_CACHE.get(vert) or "auto"
     queue = list(lines)
     results = []
-    if url == "auto":
+    queue.sort(key=lambda li: bool(li.get("apple_news")))  # a web line picks the article first
+    if url == "auto" and queue and not queue[0].get("apple_news"):
         r = shoot(queue.pop(0), "auto")
         results.append(r)
         if r[1] is not None:
@@ -392,9 +435,9 @@ def lines_of_orders(client, order_ids: list[str]) -> list[dict]:
     o_svc = client.GetService("OrderService", version=V)
     names = {str(o.id): o.name for o in _page(o_svc, "getOrdersByStatement", f"id IN ({', '.join(order_ids)})")}
     return [{"order_id": str(li.orderId), "order_name": names.get(str(li.orderId), ""),
-             "line_item_id": str(li.id), "line_item_name": li.name,
+             "line_item_id": str(li.id), "line_item_name": li.name, "apple_news": is_apple_news_line(li.name, li),
              "start": _d(getattr(li, "startDateTime", None)), "end": _d(getattr(li, "endDateTime", None))}
-            for li in lis if is_on_site_line(li.name)]
+            for li in lis if is_deck_line(li.name, li)]
 
 
 def main() -> int:
@@ -444,9 +487,10 @@ def main() -> int:
                 o_svc, "getOrdersByStatement",
                 f"id IN ({', '.join(sorted({str(li.orderId) for li in lis}))})")} if lis else {}
             todo = [{"order_id": str(li.orderId), "order_name": names.get(str(li.orderId), ""),
-                     "line_item_id": str(li.id), "line_item_name": li.name,
+                     "line_item_id": str(li.id), "line_item_name": li.name, "apple_news": is_apple_news_line(li.name, li),
                      "start": _d(getattr(li, "startDateTime", None)),
-                     "end": _d(getattr(li, "endDateTime", None))} for li in lis]
+                     "end": _d(getattr(li, "endDateTime", None))} for li in lis
+                    if is_deck_line(li.name, li)]
         else:
             todo = started_lines(client, start, end)
         # Only the daily window skips lines that already have a deck; asking for

@@ -660,6 +660,18 @@ def main() -> int:
             "h": getattr(sz, "height", 0) if sz else 0,
         }
 
+    # Apple News sizes run in the Apple News app, not in a newsweek.com slot.
+    apple = {c: m for c, m in creatives.items() if (m["w"], m["h"]) in {(1242, 699), (111, 111)}}
+    if apple:
+        an_sizes = ", ".join(sorted({"%dx%d" % (m["w"], m["h"]) for m in apple.values()}))
+        print(f"  not shot: {len(apple)} Apple News creative(s) ({an_sizes}) — "
+              "they run in the Apple News app, not on newsweek.com")
+        creatives = {c: m for c, m in creatives.items() if c not in apple}
+        if not creatives:
+            print("  ABORTING — Apple News line: its creatives run in the Apple News app, "
+                  "not on newsweek.com, so there's no web page to shoot", file=sys.stderr)
+            return 1
+
     print(f"LI {args.line_item} on order {order_id}")
     print(f"  order    : {order_name}")
     print(f"  vertical : {slugs or '(none derivable)'}")

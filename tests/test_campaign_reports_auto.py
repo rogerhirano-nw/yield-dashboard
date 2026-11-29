@@ -43,3 +43,23 @@ def test_capture_mode_from_the_line_name():
     assert capture_mode("Newsweek_PG_Tech_ADX_DV360_Omnicom_OMD_Apple-Siri-AI-Q127_US_Interstitial_$16_Team-USA_ILee") == "interstitial"
     assert capture_mode("Newsweek_Direct_Auto_NA_NA_NA_NA_Jeep_Wagoneer_US_Video-Pre-roll_$20_Team-USA_ILee") == "video"
     assert capture_mode("Newsweek_Direct_Health_NA_NA_NA_NA_Bayer_Campaign_US_Display_$15_Team-USA_BKaretny") == "article"
+
+
+def test_apple_news_lines_route_to_the_renderer():
+    from types import SimpleNamespace as N
+    ph = lambda *wh: N(creativePlaceholders=[N(size=N(width=w, height=h)) for w, h in wh])
+    assert cra.is_apple_news_line("Newsweek_Direct_Health_x_eClinicalWorks_Conf_US_AppleNews_IO1_Team-USA_BK")
+    assert cra.is_apple_news_line("x_Display_SO1", ph((1242, 699), (1242, 2208)))
+    assert not cra.is_apple_news_line("x_Display_SO1", ph((300, 250), (970, 250)))
+    assert cra.is_deck_line("x_AppleNews_SO1") and not cra.is_deck_line("x_Newsletter-Bulletin_SO1")
+
+
+def test_apple_news_sizes_are_off_site():
+    from types import SimpleNamespace as N
+    ph = lambda *wh: N(creativePlaceholders=[N(size=N(width=w, height=h)) for w, h in wh])
+    name = "Newsweek_Direct_Health_x_PepsiCo-Foundation_US_Display_SO1"
+    assert not cra.is_on_site_line(name, ph((1242, 699)))
+    assert not cra.is_on_site_line(name, ph((1242, 699), (111, 111)))
+    assert cra.is_on_site_line(name, ph((1242, 699), (300, 250)))  # mixed: shoot the web sizes
+    assert cra.is_on_site_line(name, ph())
+    assert cra.is_on_site_line(name)

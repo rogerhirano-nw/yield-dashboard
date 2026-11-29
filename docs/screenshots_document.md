@@ -310,3 +310,43 @@ the capture script skips it rather than shoot a house ad), close crops are not
 part of the deliverable (above), and the homepage/section row is only worth a
 slide if the client asks. Cut the slides the capture didn't produce instead of
 leaving "awaiting capture" placeholders in a deck that is otherwise done.
+
+## Apple News lines
+
+Apple News ads (ad unit `applenews.newsweek`) serve inside Apple's News app, which
+no web capture can reach. A line counts as Apple News when its name says AppleNews,
+or when every size it serves is an Apple size: 1242x699, 1242x322, 900x750,
+1242x2208, the 1536-wide iPad twins, or the 111x111 logo. These lines go to
+`scripts/capture_apple_news.py`. Dispatch `capture_apple_news.yml` with a line item
+id, or let the daily deck job route them there automatically.
+
+How it renders a line:
+
+- **The creative.** GAM's preview of an Apple News creative returns Apple's
+  ad-template JSON (`TemplateType: ImageAsset`). Its `PortraitFile` image is the
+  artwork, and that image is what goes on the slide.
+- **The story around it.** The image is laid into a recent Newsweek story,
+  page-tested like the web decks, and styled the way Apple News shows it on iPhone:
+  - banners and rectangles sit in-article;
+  - the 1242x2208 interstitial fills the screen, fitted rather than cropped.
+
+  The result is framed on an iPhone.
+- **Sponsorship templates (1x1).** Newsweek's 1x1 sponsorship templates hold a
+  plain `AdImage`. A **Native** template (`AdImage` + `Headline`) renders as a
+  promoted-article card: "Ad by <advertiser>", headline and square thumbnail, in the
+  "More From Newsweek" feed under a story, matched to the Genpact in-app screenshot.
+  The other cards in that feed are real headlines from the vertical's section page,
+  never hard news or politics. Billboard and Bottom Banner images render in-article.
+- **Sizes not shot.** iPad sizes fold into their iPhone twin. Sponsor logos (111x111,
+  or the 1x1 Logo template) are listed as not shot, because there's no example of
+  where Apple places them.
+
+The in-app look (status bar over the text, no app header, two floating round
+buttons, a small blue "Ad" pill in the ad's corner, banners edge to edge, the
+medium rectangle centred) is matched to real in-app screenshots from the Apple
+News sales decks (Cognizant / Infiniti / Hers / Tecsys, 2025-26). Like those decks,
+the summary slide carries the line's flight, impressions, clicks and CTR, taken
+from GAM's own line-item stats.
+
+The summary slide and every footer say these are renders ("rendered from GAM
+creative … · not an in-app capture"). Never present them as captures from the app.

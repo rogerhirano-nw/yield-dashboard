@@ -112,13 +112,13 @@ def build(spec: dict, base: Path, out: Path) -> None:
     _text(s, spec["advertiser"], M, 2.5, W - 2 * M, 1.3, font=SERIF, size=60,
           bold=True, color=PAPER)
     _text(s, spec["campaign"], M, 3.85, W - 2 * M, 0.6, size=24, color=ON_INK_SUB)
-    _footer(s, f"Captured {spec['captured']} · newsweek.com", on_ink=True)
+    _footer(s, spec.get("cover_footer") or f"Captured {spec['captured']} · newsweek.com", on_ink=True)
 
     # Campaign summary
     s = prs.slides.add_slide(blank)
     _background(s, PAPER)
     _eyebrow(s, "Campaign")
-    _text(s, "What ran, and where we shot it", M, 1.0, W - 2 * M, 0.7,
+    _text(s, spec.get("summary_title") or "What ran, and where we shot it", M, 1.0, W - 2 * M, 0.7,
           font=SERIF, size=32, bold=True, color=INK)
     facts = spec["facts"]
     tbl = s.shapes.add_table(len(facts), 2, Inches(M), Inches(2.0),

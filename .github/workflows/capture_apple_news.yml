@@ -1,0 +1,55 @@
+name: Capture Apple News placements
+run-name: "Apple News · line item ${{ inputs.line_item }}"
+
+# Renders an Apple News line's creatives (from their GAM previews) into a
+# Newsweek story laid out as Apple News shows it, framed on an iPhone, and
+# builds the deck.
+
+on:
+  workflow_dispatch:
+    inputs:
+      line_item:
+        description: 'GAM line item id (an applenews.newsweek line)'
+        required: true
+      article_url:
+        description: 'newsweek.com story to lay the ads into (blank = pick one in the vertical)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install deps
+        run: |
+          pip install google-ads-admanager google-auth pandas googleads playwright pillow python-pptx
+          playwright install --with-deps chromium
+      - name: Capture and build decks
+        env:
+          GAM_SERVICE_ACCOUNT_JSON: ${{ secrets.GAM_SERVICE_ACCOUNT_JSON }}
+          GAM_NETWORK_ID: ${{ secrets.GAM_NETWORK_ID }}
+          ARTICLE: ${{ inputs.article_url }}
+          LIS: ${{ inputs.line_item }}
+        run: |
+          mkdir -p /tmp/deck
+          for li in $LIS; do
+            python scripts/capture_apple_news.py --line-item "$li" --article-url "${ARTICLE:-auto}" --out-dir "/tmp/shots/$li" || continue
+            python scripts/screenshots_auto_spec.py "/tmp/shots/$li" "/tmp/shots/$li/spec.json" &&
+              python scripts/build_screenshots_deck.py "/tmp/shots/$li/spec.json" "/tmp/deck/$li - Apple News - Proof of Placement.pptx"
+          done
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-news
+          path: |
+            /tmp/shots/
+            /tmp/deck/
+          if-no-files-found: warn
