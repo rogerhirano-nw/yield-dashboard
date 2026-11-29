@@ -318,7 +318,7 @@ def main() -> int:
     sizes = {(m["w"], m["h"]) for m in creatives.values()}
     for cid, m in sorted(creatives.items()):
         wh, v = (m["w"], m["h"]), m.get("vars") or {}
-        img = next((v[k] for k in ("PortraitFile", "AdImage", "Image", "MainImage")
+        img = next((v[k] for k in ("PortraitFile", "AdImage", "Image", "MainImage", "Logo")
                     if isinstance(v.get(k), str) and v[k].startswith("http")), None)
         if v.get("Headline") and img:
             todo.setdefault("Promoted article", (cid, {**m, "kind": "native", "img": img}))
@@ -361,6 +361,21 @@ def main() -> int:
         page.wait_for_timeout(2500)
         art = page.evaluate(ARTICLE_JS)
         print(f"  story    : {args.article_url}\n             {art.get('title', '')[:90]}")
+        related = []
+        if any(m.get("kind") == "native" for _, m in todo.values()):
+            # "More From Newsweek" cards: real stories, read while the real pages are loaded.
+            related = page.evaluate(RELATED_JS)
+            for path in [cs.SECTION_PATHS[x] for x in slugs if x in cs.SECTION_PATHS] + ["/"]:
+                if len(related) >= 3:
+                    break
+                try:
+                    page.goto("https://www.newsweek.com" + path, wait_until="domcontentloaded", timeout=60_000)
+                    page.wait_for_timeout(3000)
+                    seen = {r["title"] for r in related}
+                    related += [r for r in page.evaluate(RELATED_JS) if r["title"] not in seen]
+                except Exception as e:  # noqa: BLE001
+                    print(f"  related stories: {path} failed: {e}")
+            print(f"  related  : {len(related)} stor{'y' if len(related) == 1 else 'ies'} for the feed")
         from PIL import Image, ImageStat
         import io
 
@@ -405,7 +420,7 @@ def main() -> int:
             # 2. in context
             if m["kind"] == "native":
                 tok = order_name.split("_")
-                html_ = feed_html(art, cre, m.get("vars") or {}, page.evaluate(RELATED_JS),
+                html_ = feed_html(art, cre, m.get("vars") or {}, related,
                                   tok[7].replace("-", " ") if len(tok) > 8 else "")
             elif m["kind"] == "image" or PLACEMENTS.get(IPAD_TWIN.get((w, h), (w, h)), ("inline",))[0] == "inline":
                 html_ = story_html(art, cre, w, h, "inline")
