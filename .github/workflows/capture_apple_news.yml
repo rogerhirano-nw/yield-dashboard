@@ -3,7 +3,7 @@ run-name: "Apple News · line item ${{ inputs.line_item || 'push test' }}"
 
 # Renders an Apple News line's creatives (from their GAM previews) into a
 # Newsweek story laid out as Apple News shows it, framed on an iPhone, and
-# builds the deck. A push to the branch below runs it for PUSH_LIS.
+# builds the deck.
 
 on:
   workflow_dispatch:
@@ -15,14 +15,6 @@ on:
         description: 'newsweek.com story to lay the ads into (blank = pick one in the vertical)'
         required: false
         default: ''
-  push:
-    branches: [claude/apple-news-sizes]
-    paths:
-      - 'scripts/capture_apple_news.py'
-      - '.github/workflows/capture_apple_news.yml'
-
-env:
-  PUSH_LIS: "7492150480 7477861158"
 
 permissions:
   contents: read
@@ -47,7 +39,7 @@ jobs:
           LIS: ${{ inputs.line_item }}
         run: |
           mkdir -p /tmp/deck
-          for li in ${LIS:-$PUSH_LIS}; do
+          for li in $LIS; do
             python scripts/capture_apple_news.py --line-item "$li" --article-url "${ARTICLE:-auto}" --out-dir "/tmp/shots/$li" || continue
             python scripts/screenshots_auto_spec.py "/tmp/shots/$li" "/tmp/shots/$li/spec.json" &&
               python scripts/build_screenshots_deck.py "/tmp/shots/$li/spec.json" "/tmp/deck/$li - Apple News - Proof of Placement.pptx"
