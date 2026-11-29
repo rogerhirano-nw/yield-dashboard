@@ -22,7 +22,7 @@ on:
       - '.github/workflows/capture_apple_news.yml'
 
 env:
-  PUSH_LIS: "7477861158 7457313347"
+  PUSH_LIS: "7492150480 7477861158"
 
 permissions:
   contents: read

@@ -90,6 +90,19 @@ def _template_asset(text: str) -> str | None:
     return next((v for k, v in d.items() if k.endswith("File") and isinstance(v, str) and v.startswith("http")), None)
 
 
+def _template_vars(c) -> dict:
+    """A TemplateCreative's variables: uniqueName -> string / url / asset url."""
+    out = {}
+    for v in getattr(c, "creativeTemplateVariableValues", None) or []:
+        name = getattr(v, "uniqueName", "?")
+        asset = getattr(v, "asset", None)
+        if asset is not None:
+            out[name] = getattr(asset, "assetUrl", None) or getattr(asset, "fileName", "") or "(asset)"
+        else:
+            out[name] = getattr(v, "value", "")
+    return out
+
+
 def _dt(d) -> str:
     """A SOAP DateTime as MM/DD/YYYY (the example decks' flight format)."""
     try:
@@ -231,6 +244,11 @@ def main() -> int:
         creatives[str(c.id)] = {"name": getattr(c, "name", ""), "w": int(getattr(sz, "width", 0) or 0),
                                 "h": int(getattr(sz, "height", 0) or 0),
                                 "preview": getattr(c, "previewUrl", None)}
+        creatives[str(c.id)]["vars"] = _template_vars(c)
+        print(f"  creative {c.id} {creatives[str(c.id)]['w']}x{creatives[str(c.id)]['h']} "
+              f"{type(c).__name__} template={getattr(c, 'creativeTemplateId', '')} {getattr(c, 'name', '')}")
+        for k, v in creatives[str(c.id)]["vars"].items():
+            print(f"      {k} = {str(v)[:120]}")
 
     print(f"LI {args.line_item} on order {order_id}\n  order    : {order_name}\n  creatives: {len(creatives)}")
     # One creative per placement; an iPad size only when its iPhone twin is missing.
