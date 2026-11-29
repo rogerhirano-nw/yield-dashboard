@@ -112,6 +112,23 @@ def _dt(d) -> str:
         return ""
 
 
+RELATED_JS = """
+() => {
+  const seen = new Set([location.href.split('?')[0]]), out = [];
+  for (const a of document.querySelectorAll('a[href*="newsweek.com/"]')) {
+    const href = a.href.split('?')[0], img = a.querySelector('img');
+    const t = (a.innerText || (img && img.alt) || '').trim().split('\\n').filter((x) => x.length > 30)[0];
+    if (!img || !t || seen.has(href) || !/-\\d{6,}$/.test(href)) continue;
+    const src = img.currentSrc || img.src || '';
+    if (!/^https?:/.test(src)) continue;
+    seen.add(href); out.push({title: t.slice(0, 110), image: src});
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+"""
+
+
 def _png_data(path: Path) -> str:
     return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode()
 
@@ -159,7 +176,7 @@ def story_html(art: dict, creative_png: Path | None, w: int, h: int, where: str)
     paras = [html.escape(p) for p in art.get("paras") or []] or ["&nbsp;"]
     ad = ""
     if creative_png is not None and where == "inline":
-        aw = 282 if (w, h) in _MREC else VW
+        aw = 282 if (w, h) in _MREC or w / max(h, 1) < 1.5 else VW
         ah = round(aw * h / w)
         ad = (f'<div class="ad"><div class="box" style="width:{aw}px;height:{ah}px">'
               f'<img id="ad" src="{_png_data(creative_png)}" width="{aw}" height="{ah}">'
@@ -188,6 +205,46 @@ def story_html(art: dict, creative_png: Path | None, w: int, h: int, where: str)
 {_CHROME_HTML}
 {hero}<div class="wrap"><div class="pub">Newsweek</div><h1>{html.escape(art.get("title") or "")}</h1>
 <div class="dek">{html.escape(art.get("dek") or "")}</div><div class="by">{byline}</div>{body}</div>
+</body></html>"""
+
+
+def feed_html(art: dict, creative_png: Path, v: dict, related: list, advertiser: str = "") -> str:
+    """A native promoted article in the "More From Newsweek" feed under a story,
+    as Apple News shows it (matched to a real in-app screenshot): a card headed
+    by the blue "Ad" pill and "by <advertiser>", headline, square thumbnail."""
+    adv = html.escape(v.get("ANAdvertiserName") or v.get("Advertiser") or v.get("Sponsor") or advertiser)
+    head = html.escape(v.get("Headline") or "")
+    def card(top: str, title: str, img: str, meta: str, ad: bool = False) -> str:
+        return (f'<div class="card"><div class="top{" ad" if ad else ""}">{top}</div><div class="row">'
+                f'<div class="t">{title}</div><img class="th" src="{img}"></div><div class="meta">{meta}</div></div>')
+    cards = [card(f'<span class="pill2">Ad</span>{" by " + adv if adv else ""}', head,
+                  _png_data(creative_png), "Sponsored", ad=True)]
+    for r in related[:3]:
+        cards.append(card('<span class="np">Newsweek</span>', html.escape(r["title"]), html.escape(r["image"]), ""))
+    css = _CHROME_CSS.replace("{{", "{").replace("}}", "}")
+    return f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width={VW}">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,900&display=swap" rel="stylesheet">
+<style>
+ html,body{{margin:0;background:#f2f2f7;font-family:Inter,-apple-system,sans-serif;color:#000;-webkit-font-smoothing:antialiased}}
+ .bar{{display:flex;justify-content:space-between;padding:56px 18px 0}}
+ .circ{{width:44px;height:44px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;font-size:24px}}
+ .tools{{height:44px;border-radius:22px;background:#fff;display:flex;gap:26px;align-items:center;padding:0 20px;font-size:19px}}
+ .more{{color:#8e8e93;font:600 15px Inter;margin:22px 16px 0}}
+ .mark{{color:#d71920;font:900 40px/1 "Source Serif 4",Georgia,serif;letter-spacing:-.03em;margin:2px 16px 16px}}
+ .card{{background:#fff;border-radius:18px;margin:0 16px 12px;overflow:hidden;padding-bottom:12px}}
+ .top{{background:#eeeef2;padding:6px 14px;font:700 13px Inter;color:#e0245e}}
+ .top.ad{{background:#e8f0fb;color:#7ea6dc}}
+ .pill2{{background:#8fb5ea;color:#fff;border-radius:5px;padding:1px 5px;margin-right:4px;font-weight:500}}
+ .np{{color:#d71920}}
+ .row{{display:flex;gap:12px;padding:10px 14px 0}}
+ .t{{flex:1;font:700 18px/1.17 Inter;letter-spacing:-.02em}}
+ .th{{width:104px;height:104px;border-radius:10px;object-fit:cover;flex:none;background:#eee}}
+ .meta{{color:#8e8e93;font-size:13px;padding:8px 14px 0;min-height:14px}}
+{css}</style></head><body>
+<div class="sb">{_CHROME_HTML.split('<div class="sb">', 1)[1].split('</div>', 1)[0]}</div>
+<div class="bar"><div class="circ">&#x2039;</div><div class="tools"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11v9H4v-9zM7 11l4-7c1.5 0 2.5 1 2.2 2.6L12.6 10H19a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 17.8 20H7"/></svg><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(180 12 12)"><path d="M7 11v9H4v-9zM7 11l4-7c1.5 0 2.5 1 2.2 2.6L12.6 10H19a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 17.8 20H7"/></g></svg><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4M6 11H5v10h14V11h-1"/></svg><span style="font-size:22px;letter-spacing:2px">&#x2022;&#x2022;&#x2022;</span></div></div>
+<div class="more">More From</div><div class="mark">Newsweek</div>
+{"".join(cards)}
 </body></html>"""
 
 
@@ -252,23 +309,38 @@ def main() -> int:
 
     print(f"LI {args.line_item} on order {order_id}\n  order    : {order_name}\n  creatives: {len(creatives)}")
     # One creative per placement; an iPad size only when its iPhone twin is missing.
+    # What each creative is, from its template variables: an Apple ImageAsset
+    # (PortraitFile at an Apple size), a sponsorship image (AdImage on a 1x1
+    # template: Billboard / Bottom Banner), or a native promoted article
+    # (AdImage + Headline). One creative per placement; an iPad size only when
+    # its iPhone twin is missing.
     todo, skipped = {}, []
     sizes = {(m["w"], m["h"]) for m in creatives.values()}
     for cid, m in sorted(creatives.items()):
-        wh = (m["w"], m["h"])
+        wh, v = (m["w"], m["h"]), m.get("vars") or {}
+        img = next((v[k] for k in ("PortraitFile", "AdImage", "Image", "MainImage")
+                    if isinstance(v.get(k), str) and v[k].startswith("http")), None)
+        if v.get("Headline") and img:
+            todo.setdefault("Promoted article", (cid, {**m, "kind": "native", "img": img}))
+            continue
         if wh in NOT_SHOT:
-            skipped.append(f"{m['name']}: {NOT_SHOT[wh]}")
+            if img and "logo" not in (m["name"] or "").lower():
+                label = " ".join(w.capitalize() for w in (m["name"] or "Sponsorship image").split())
+                todo.setdefault(label, (cid, {**m, "kind": "image", "img": img}))
+            else:
+                skipped.append(f"{m['name']}: " + ("sponsor logo (no example of where Apple News places it)"
+                                                    if img else NOT_SHOT[wh]))
             continue
         if wh in IPAD_TWIN and IPAD_TWIN[wh] in sizes:
             skipped.append(f"{m['name']} ({wh[0]}x{wh[1]}): iPad size of the {IPAD_TWIN[wh][0]}x{IPAD_TWIN[wh][1]} shot")
             continue
-        key = PLACEMENTS.get(IPAD_TWIN.get(wh, wh), ("inline", "Ad"))[1]
-        if not m["preview"]:
+        if not img and not m["preview"]:
             skipped.append(f"{m['name']}: GAM has no preview for it")
             continue
-        todo.setdefault(key, (cid, m))
+        key = PLACEMENTS.get(IPAD_TWIN.get(wh, wh), ("inline", "Ad"))[1]
+        todo.setdefault(key, (cid, {**m, "kind": "apple", "img": img}))
     if not todo:
-        print("  ABORTING — Apple News line with no creative a preview can render ("
+        print("  ABORTING — Apple News line with no creative that can be rendered ("
               + "; ".join(skipped) + ")", file=sys.stderr)
         return 1
 
@@ -289,45 +361,58 @@ def main() -> int:
         page.wait_for_timeout(2500)
         art = page.evaluate(ARTICLE_JS)
         print(f"  story    : {args.article_url}\n             {art.get('title', '')[:90]}")
+        from PIL import Image, ImageStat
+        import io
 
         for label, (cid, m) in todo.items():
             w, h = m["w"], m["h"]
-            tw, th = IPAD_TWIN.get((w, h), (w, h))
-            where = PLACEMENTS.get((tw, th), ("inline", ""))[0]
-            # Apple sizes are 3x iPhone / 2x iPad pixels; 300x250 is a plain 1x MREC.
-            scale = 1 if (w, h) == (300, 250) else (2 if w == 1536 else 3)
-            # 1. the creative alone, at its spec pixels
-            cpage = browser.new_page(viewport={"width": max(1, round(w / scale)), "height": max(1, round(h / scale))},
-                                     device_scale_factor=scale)
-            cpage.goto(m["preview"], wait_until="load", timeout=60_000)
-            cpage.wait_for_timeout(4000)
-            tag = f"{args.line_item}_{cid}_{w}x{h}_mobile"
-            cre = out / f"{tag}_creative.png"
-            from PIL import Image, ImageStat
-            # Apple News templates preview as their ad JSON ({"TemplateType": "ImageAsset",
-            # "PortraitFile": <image url>, ...}): the artwork is that image, not the page.
-            asset = _template_asset(cpage.evaluate("() => document.body ? document.body.innerText : ''"))
-            if asset:
-                r = ctx.request.get(asset, timeout=60_000)
+            cre = out / f"_{cid}_creative.png"
+            # 1. the artwork: the template's own image, else the GAM preview
+            if m.get("img"):
+                r = ctx.request.get(m["img"], timeout=60_000)
                 if not r.ok:
-                    skipped.append(f"{m['name']} ({w}x{h}): its image asset didn't download ({r.status})")
-                    cpage.close()
+                    skipped.append(f"{m['name']}: its image didn't download ({r.status})")
                     continue
-                import io
                 Image.open(io.BytesIO(r.body())).convert("RGB").save(cre)
             else:
-                cpage.screenshot(path=str(cre))
-            cpage.close()
+                scale = 1 if (w, h) == (300, 250) else (2 if w == 1536 else 3)
+                cpage = browser.new_page(viewport={"width": max(1, round(w / scale)), "height": max(1, round(h / scale))},
+                                         device_scale_factor=scale)
+                cpage.goto(m["preview"], wait_until="load", timeout=60_000)
+                cpage.wait_for_timeout(4000)
+                asset = _template_asset(cpage.evaluate("() => document.body ? document.body.innerText : ''"))
+                if asset:
+                    r = ctx.request.get(asset, timeout=60_000)
+                    if not r.ok:
+                        skipped.append(f"{m['name']} ({w}x{h}): its image asset didn't download ({r.status})")
+                        cpage.close()
+                        continue
+                    Image.open(io.BytesIO(r.body())).convert("RGB").save(cre)
+                else:
+                    cpage.screenshot(path=str(cre))
+                cpage.close()
             with Image.open(cre) as im:
                 spread = max(hi - lo for lo, hi in ImageStat.Stat(im.convert("L")).extrema)
+                iw, ih = im.size
             if spread < 8:
-                skipped.append(f"{m['name']} ({w}x{h}): the GAM preview rendered blank")
-                print(f"  !! {w}x{h}: preview rendered blank — not shot")
+                skipped.append(f"{m['name']}: the creative rendered blank")
+                print(f"  !! {m['name']}: rendered blank — not shot")
                 continue
-            # 2. in the story
-            page.set_content(story_html(art, cre, w, h, where) if where == "inline" else fullscreen_html(cre),
-                             wait_until="networkidle", timeout=60_000)
-            if where == "inline":
+            if (w, h) in NOT_SHOT:  # 1x1 template: the artwork's own size is the slot
+                w, h = iw, ih
+            tag = f"{args.line_item}_{cid}_{w}x{h}_mobile"
+            cre = cre.rename(out / f"{tag}_creative.png")
+            # 2. in context
+            if m["kind"] == "native":
+                tok = order_name.split("_")
+                html_ = feed_html(art, cre, m.get("vars") or {}, page.evaluate(RELATED_JS),
+                                  tok[7].replace("-", " ") if len(tok) > 8 else "")
+            elif m["kind"] == "image" or PLACEMENTS.get(IPAD_TWIN.get((w, h), (w, h)), ("inline",))[0] == "inline":
+                html_ = story_html(art, cre, w, h, "inline")
+            else:
+                html_ = fullscreen_html(cre)
+            page.set_content(html_, wait_until="networkidle", timeout=60_000)
+            if m["kind"] != "native" and 'id="ad"' in html_:
                 page.evaluate("() => document.getElementById('ad').scrollIntoView({block: 'center'})")
             page.wait_for_timeout(800)
             ctx_png = out / f"{tag}_context.png"

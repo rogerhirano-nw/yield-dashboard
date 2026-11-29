@@ -61,6 +61,9 @@ def build_spec(shots_dir: Path, ae_names: dict) -> dict:
         if (shots_dir / f"{base}_clip.mp4").exists() and (shots_dir / f"{base}_context.png").exists():
             sh["clip"], sh["poster"] = f"{base}_clip.mp4", f"{base}_context.png"
         r = (m.get("rendered") or {}).get(base)
+        if r and r.get("placement"):  # the renderer knows the placement (native cards, 1x1 sponsorship art)
+            sh["title"] = f"{r['placement']} on Apple News (iPhone)"
+            sh["alt"] = f"{adv} {r['placement'].lower()} rendered as Apple News shows it, iPhone"
         if r:  # Apple News: say exactly what this is
             sh["verified"] = f"rendered from GAM creative {r.get('creative') or g['cid']} · not an in-app capture"
         v = (m.get("verified") or {}).get(base)
