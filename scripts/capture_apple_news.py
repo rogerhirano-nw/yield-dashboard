@@ -117,19 +117,21 @@ def _dt(d) -> str:
 # hard-news or political beside a client's ad.
 RELATED_JS = """
 () => {
-  const hard = /trump|biden|harris|vance|election|midterm|democrat|republican|gop|senate|congress|supreme court|conservative|liberal|abortion|immigra|ice |deport|war|ukrain|russia|israel|gaza|iran|shoot|killed|dead|death|murder|crime|police|arrest|lawsuit|attack|crash|outage/i;
-  const seen = new Set([location.href.split('?')[0]]), out = [];
-  for (const a of document.querySelectorAll('a[href*="newsweek.com/"]')) {
-    const href = a.href.split('?')[0], img = a.querySelector('img');
-    const h = a.querySelector('h1,h2,h3,h4,[class*="title"],[class*="headline"]');
-    const t = ((h && h.innerText) || '').trim().replace(/^Image for article:\\s*/i, '');
-    if (!img || t.length < 30 || seen.has(href) || !/-\\d{6,}$/.test(href) || hard.test(t)) continue;
-    const src = img.currentSrc || img.src || '';
-    if (!/^https?:/.test(src)) continue;
-    seen.add(href); out.push({title: t.slice(0, 110), image: src});
-    if (out.length >= 3) break;
+  // Newsweek cards link the same story twice: an image link and a headline link.
+  const hard = /trump|biden|harris|vance|election|midterm|democrat|republican|gop|senate|congress|supreme court|conservative|liberal|abortion|immigra|deport|\\bice\\b|war\\b|ukrain|russia|israel|gaza|iran|shoot|killed|dead|death|murder|crime|police|arrest|lawsuit|attack|crash|outage/i;
+  const here = location.href.split('?')[0], by = new Map();
+  for (const a of document.querySelectorAll('a[href]')) {
+    const href = a.href.split('?')[0];
+    if (href === here || !/^https:\\/\\/www\\.newsweek\\.com\\/[a-z0-9-]+-\\d{6,}$/.test(href)) continue;
+    const e = by.get(href) || {title: '', image: ''};
+    const img = a.querySelector('img');
+    if (img && !e.image && /^https?:/.test(img.currentSrc || img.src || '')) e.image = img.currentSrc || img.src;
+    const t = (a.innerText || '').trim().split('\\n').map((x) => x.trim()).filter((x) => x.length > 25)[0] || '';
+    if (t.length > e.title.length) e.title = t;
+    by.set(href, e);
   }
-  return out;
+  return [...by.values()].filter((e) => e.image && e.title.length >= 30 && !hard.test(e.title))
+    .slice(0, 3).map((e) => ({title: e.title.slice(0, 110), image: e.image}));
 }
 """
 
