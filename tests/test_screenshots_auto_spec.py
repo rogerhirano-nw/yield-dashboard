@@ -56,7 +56,9 @@ def test_seller_found_on_13_part_order_names(tmp_path):
                       "Interstitial_$16_Team-USA_ILee",
         "article_url": "https://www.newsweek.com/a-1", "captured": "28 Nov 2026"}))
     (tmp_path / "7472702553_1_1x1_mobile_context_framed.png").write_bytes(b"")
-    assert sas.build_spec(tmp_path, {"ILee": "Ivy Lee"})["seller"] == "Ivy Lee"
+    s = sas.build_spec(tmp_path, {"ILee": "Ivy Lee"})
+    assert s["seller"] == "Ivy Lee"
+    assert (s["advertiser"], s["campaign"]) == ("AppleTv", "12 12 12 Q127")  # not "… Q127" / "US"
 
 
 def test_find_seller():

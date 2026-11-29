@@ -29,6 +29,9 @@ AN_PLACEMENT = {"1242x699": "In-article banner", "1536x864": "In-article banner"
                 "1536x2048": "Full-screen interstitial"}
 
 
+GEOS = {"US", "INTL", "UK", "CA", "AU", "EU", "NA", "GLOBAL", "WW"}
+
+
 def find_seller(names: list[str], ae_names: dict) -> str:
     """The seller for the deck's closing slide: the AE code that follows the
     Team-USA / Team-INTL token, else a name's last token, looked up in
@@ -52,8 +55,14 @@ def build_spec(shots_dir: Path, ae_names: dict) -> dict:
                  if len(n.split("_")) >= 14), m.get("order_name") or "")
     tok = conv.split("_")
     words = lambda t: " ".join(t.replace("-", " ").split())  # noqa: E731
-    adv = words(tok[7]) if len(tok) > 8 else m.get("order_name", "")
-    camp = words(tok[8]) if len(tok) > 8 else (m.get("line_item_name") or "")
+    adv_t, camp_t = (tok[7], tok[8]) if len(tok) > 8 else ("", "")
+    if camp_t in GEOS and "-" in adv_t:
+        # 13-part name: advertiser and campaign share token 7 and the geo slid
+        # into the campaign slot (…_OMD_AppleTv-12-12-12-Q127_US_Interstitial_…).
+        # Split at the first hyphen so the deck doesn't read "AppleTv 12 12 12 Q127 - US".
+        adv_t, camp_t = adv_t.split("-", 1)
+    adv = words(adv_t) if adv_t else m.get("order_name", "")
+    camp = words(camp_t) if camp_t else (m.get("line_item_name") or "")
     seller = find_seller([m.get("order_name") or "", m.get("line_item_name") or ""], ae_names)
     page = re.sub(r"^https?://(www\.)?", "", m.get("article_url", "")).split("?")[0]
     shots = []
