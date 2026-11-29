@@ -76,6 +76,13 @@ def build_spec(shots_dir: Path, ae_names: dict) -> dict:
             "facts": [["Advertiser", adv], ["Campaign", camp], ["GAM order", m.get("order_id", "")],
                       ["Line item", m.get("line_item_id", "")], ["Page", page]],
             "shots": shots}
+    dv = m.get("delivery") or {}
+    if apple and dv:  # Apple News decks carry delivery beside the shots, as the AE decks do
+        flight = " To ".join(x for x in (dv.get("start"), dv.get("end")) if x)
+        imp, clk = int(dv.get("impressions") or 0), int(dv.get("clicks") or 0)
+        spec["facts"] += ([["Flight", flight]] if flight else []) + [
+            ["Impressions", f"{imp:,}"], ["Clicks", f"{clk:,}"],
+            ["CTR", f"{clk / imp:.2%}" if imp else "—"]]
     if seller:
         spec["seller"] = seller
     return spec

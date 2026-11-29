@@ -334,5 +334,12 @@ How it renders a line:
 - **Sizes not shot.** iPad sizes fold into their iPhone twin. 111x111 logos and 1x1
   sponsorship templates are listed as not shot.
 
+The in-app look (status bar over the text, no app header, two floating round
+buttons, a small blue "Ad" pill in the ad's corner, banners edge to edge, the
+medium rectangle centred) is matched to real in-app screenshots from the Apple
+News sales decks (Cognizant / Infiniti / Hers / Tecsys, 2025-26). Like those decks,
+the summary slide carries the line's flight, impressions, clicks and CTR, taken
+from GAM's own line-item stats.
+
 The summary slide and every footer say these are renders ("rendered from GAM
 creative … · not an in-app capture"). Never present them as captures from the app.

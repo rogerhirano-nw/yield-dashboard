@@ -90,6 +90,15 @@ def _template_asset(text: str) -> str | None:
     return next((v for k, v in d.items() if k.endswith("File") and isinstance(v, str) and v.startswith("http")), None)
 
 
+def _dt(d) -> str:
+    """A SOAP DateTime as MM/DD/YYYY (the example decks' flight format)."""
+    try:
+        dd = d.date
+        return f"{int(dd.month):02d}/{int(dd.day):02d}/{int(dd.year)}"
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _png_data(path: Path) -> str:
     return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode()
 
@@ -102,55 +111,83 @@ def _date(iso: str) -> str:
         return ""
 
 
+# The iPhone chrome Apple News shows while reading (matched to real in-app
+# screenshots, docs/screenshots_document.md): the status bar over the text, no
+# app header, two floating round buttons at the bottom, and the small blue "Ad"
+# pill in the ad's corner (no "Advertisement" band).
+_CHROME_CSS = """
+ .sb{{position:fixed;top:0;left:0;right:0;height:47px;z-index:5;display:flex;align-items:center;
+      justify-content:space-between;padding:0 30px 0 38px;font:600 17px Inter,-apple-system,sans-serif;color:#000}}
+ .sb svg{{display:block}}
+ .fab{{position:fixed;bottom:30px;width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,.94);
+       box-shadow:0 2px 14px rgba(0,0,0,.14);display:flex;align-items:center;justify-content:center;z-index:5}}
+ .fab.l{{left:27px}} .fab.r{{right:27px}}
+ .fade{{position:fixed;left:0;right:0;bottom:0;height:120px;z-index:4;
+        background:linear-gradient(rgba(255,255,255,0),rgba(255,255,255,.92))}}
+ .pill{{position:absolute;right:5px;bottom:5px;background:rgba(150,190,240,.92);color:#fff;
+        font:500 12px Inter,-apple-system,sans-serif;padding:1px 6px;border-radius:5px}}
+"""
+_CHROME_HTML = """
+<div class="sb"><span>9:41</span><span style="display:flex;gap:6px;align-items:center">
+<svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.5 5.6 9a3.4 3.4 0 0 1 4.8 0zM3.5 6.9a6.4 6.4 0 0 1 9 0l-1.4 1.4a4.4 4.4 0 0 0-6.2 0zM1.3 4.7a9.5 9.5 0 0 1 13.4 0l-1.4 1.4a7.5 7.5 0 0 0-10.6 0z"/></svg>
+<svg width="27" height="13" viewBox="0 0 27 13"><rect x=".5" y=".5" width="23" height="12" rx="3.5" fill="none" stroke="#000" opacity=".4"/><rect x="2" y="2" width="20" height="9" rx="2"/><rect x="25" y="4.5" width="1.5" height="4" rx=".7" opacity=".4"/></svg>
+</span></div>
+<div class="fade"></div>
+<div class="fab l"><svg width="22" height="22" viewBox="0 0 22 22"><rect x="2" y="3" width="18" height="17" rx="4" fill="#f2384a"/><rect x="5" y="1" width="12" height="3" rx="1.5" fill="#f2384a" opacity=".7"/></svg></div>
+<div class="fab r"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="#000" stroke-width="2.4" stroke-linecap="round"><circle cx="9.5" cy="9.5" r="6.5"/><path d="m14.5 14.5 5 5"/></svg></div>
+"""
+# Banners run edge to edge; a medium rectangle sits centred at ~282pt with air.
+_MREC = {(900, 750), (300, 250)}
+
+
 def story_html(art: dict, creative_png: Path | None, w: int, h: int, where: str) -> str:
     """A Newsweek story in Apple News' article view, with the ad where Apple puts it."""
     paras = [html.escape(p) for p in art.get("paras") or []] or ["&nbsp;"]
     ad = ""
     if creative_png is not None and where == "inline":
-        ad_h = round(VW * h / w)
-        ad = (f'<div class="ad"><div class="adl">Advertisement</div>'
-              f'<img id="ad" src="{_png_data(creative_png)}" width="{VW}" height="{ad_h}"></div>')
+        aw = 282 if (w, h) in _MREC else VW
+        ah = round(aw * h / w)
+        ad = (f'<div class="ad"><div class="box" style="width:{aw}px;height:{ah}px">'
+              f'<img id="ad" src="{_png_data(creative_png)}" width="{aw}" height="{ah}">'
+              f'<span class="pill">Ad</span></div></div>')
     body = "".join(f"<p>{p}</p>" + (ad if i == 2 else "") for i, p in enumerate(paras))
     if len(paras) < 3:
         body += ad
     byline = " · ".join(x for x in (html.escape(art.get("author") or ""), _date(art.get("date") or "")) if x)
     hero = f'<img class="hero" src="{html.escape(art["image"])}">' if art.get("image") else ""
+    css = _CHROME_CSS.replace("{{", "{").replace("}}", "}")
     return f"""<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width={VW}">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,700&display=swap" rel="stylesheet">
 <style>
- html,body{{margin:0;background:#fff;color:#1c1c1e;font-family:Inter,-apple-system,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}}
- .status{{height:47px}}
- .nav{{position:sticky;top:0;z-index:2;background:#fff;height:44px;display:flex;align-items:center;
-       justify-content:space-between;padding:0 14px;border-bottom:.5px solid #d8d8dc}}
- .nav .back{{color:#e8303a;font-size:17px;display:flex;align-items:center;gap:4px}}
- .nav .mark{{font-weight:800;letter-spacing:.08em;font-size:15px;color:#e01b22}}
- .nav .tools{{color:#e8303a;font-size:17px;letter-spacing:12px}}
- .hero{{width:100%;display:block;aspect-ratio:3/2;object-fit:cover}}
- .wrap{{padding:16px 20px 40px}}
- .pub{{font-size:12px;font-weight:700;letter-spacing:.12em;color:#e01b22;text-transform:uppercase}}
- h1{{font-family:"Source Serif 4",Georgia,serif;font-size:28px;line-height:1.14;margin:8px 0 10px;font-weight:700}}
- .dek{{font-size:17px;line-height:1.4;color:#3a3a3c;margin:0 0 12px}}
- .by{{font-size:13px;color:#8e8e93;margin-bottom:18px}}
- p{{font-size:17px;line-height:1.5;margin:0 0 16px}}
- .ad{{margin:8px -20px 22px;background:#f2f2f7;padding:8px 0 0}}
- .adl{{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:#8e8e93;text-align:center;margin-bottom:6px}}
- .ad img{{display:block}}
-</style></head><body>
-<div class="status"></div>
-<div class="nav"><span class="back">&#x2039; Today</span><span class="mark">NEWSWEEK</span><span class="tools">aA &#x2934;</span></div>
+ html,body{{margin:0;background:#fff;color:#000;font-family:Inter,-apple-system,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}}
+ .hero{{width:100%;display:block;aspect-ratio:3/2;object-fit:cover;margin-top:47px}}
+ .wrap{{padding:18px 26px 140px}}
+ .pub{{font:700 22px "Source Serif 4",Georgia,serif;color:#e01b22;margin-bottom:6px}}
+ h1{{font-family:Inter,-apple-system,sans-serif;font-size:29px;line-height:1.15;margin:4px 0 10px;font-weight:700;letter-spacing:-.01em}}
+ .dek{{font-size:19px;line-height:1.4;color:#3a3a3c;margin:0 0 12px}}
+ .by{{font-size:14px;color:#8e8e93;margin-bottom:22px}}
+ p{{font-size:18.5px;line-height:1.45;margin:0 0 20px;letter-spacing:-.005em}}
+ .ad{{margin:58px -26px 64px;display:flex;justify-content:center}}
+ .box{{position:relative}} .box img{{display:block}}
+{css}</style></head><body>
+{_CHROME_HTML}
 {hero}<div class="wrap"><div class="pub">Newsweek</div><h1>{html.escape(art.get("title") or "")}</h1>
 <div class="dek">{html.escape(art.get("dek") or "")}</div><div class="by">{byline}</div>{body}</div>
 </body></html>"""
 
 
 def fullscreen_html(creative_png: Path) -> str:
-    return f"""<!doctype html><html><head><meta charset="utf-8"><style>
+    css = _CHROME_CSS.replace("{{", "{").replace("}}", "}")
+    return f"""<!doctype html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600&display=swap" rel="stylesheet"><style>
  html,body{{margin:0;background:#000;height:100%}}
  img{{position:absolute;inset:0;width:{VW}px;height:{VH}px;object-fit:contain}}  /* 9:16 art on a taller screen: never crop it */
- .adl{{position:absolute;top:54px;left:16px;font:600 11px Inter,Helvetica,sans-serif;letter-spacing:.08em;
-       text-transform:uppercase;color:#fff;background:rgba(0,0,0,.45);padding:4px 8px;border-radius:6px}}
-</style></head><body><img src="{_png_data(creative_png)}"><div class="adl">Advertisement</div></body></html>"""
+{css} .sb{{color:#fff}} .sb svg{{fill:#fff}} .sb rect[stroke]{{stroke:#fff}}
+ .pill{{right:12px;bottom:auto;top:{round((VH + VW * 2208 / 1242) / 2) - 26}px}}
+</style></head><body><div class="sb">{_CHROME_HTML.split('<div class="sb">', 1)[1].split('</div>', 1)[0]}</div>
+<img src="{_png_data(creative_png)}"><span class="pill">Ad</span></body></html>"""
 
 
 def main() -> int:
@@ -286,8 +323,13 @@ def main() -> int:
 
     from datetime import datetime
     from zoneinfo import ZoneInfo
+    st = getattr(li, "stats", None)
+    imp = int(getattr(st, "impressionsDelivered", 0) or 0) if st else 0
+    clk = int(getattr(st, "clicksDelivered", 0) or 0) if st else 0
+    delivery = {"start": _dt(getattr(li, "startDateTime", None)),
+                "end": _dt(getattr(li, "endDateTime", None)), "impressions": imp, "clicks": clk}
     (out / "manifest.json").write_text(json.dumps({
-        "surface": "apple_news",
+        "surface": "apple_news", "delivery": delivery,
         "order_id": str(order_id), "order_name": order_name,
         "line_item_id": str(args.line_item), "line_item_name": getattr(li, "name", ""),
         "article_url": args.article_url,
