@@ -55,6 +55,8 @@ uvicorn next.api.main:app --host 0.0.0.0 --port 8000 --workers 1`; Python
 packages are pip-installed by the workflow into `pydeps/`, not on the server). App settings: `DATABASE_URL` is a Key Vault reference
 to `yield-db-url`; Entra auth copied from `adops` (same app registration, its
 redirect URIs include adops-next). Secret: `AZURE_NEXT_PUBLISH_PROFILE`.
+Optional `DB_POOL_SIZE` (default 4): Postgres connections each app holds, +1
+overflow. The B1ms server allows 50 in total for prod, staging and the sweep.
 
 ## Porting a view (the checklist)
 1. Spec the Streamlit view (every column, formula, setting, with line numbers).
