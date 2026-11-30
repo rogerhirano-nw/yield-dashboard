@@ -16,6 +16,13 @@ snapshot reloads read that many tables at a time (was 6). Same day:
 recording nothing). Autonomous tuning / Query Store left **off**: unsupported
 under 4 vCores, and Microsoft warns against Query Store on Burstable.
 
+Also on 2026-11-30, in Azure (no code): the old Streamlit app
+`nw-adops-yield-dashboard` stopped and its secret settings removed; `adops`
+`DATABASE_URL` and both apps' Entra client secret moved to Key Vault references
+(`yield-db-url`, `entra-auth-client-secret`); `adops-next` HTTPS-only; archive
+storage hardened (see `docs/azure_db_migration.md`); Log Analytics daily cap 1 GB
+(normal ingestion is 13–41 MB/day).
+
 ## 2026-09-21 — `.DS_Store` untracked: `git pull --rebase` unblocked (#378)
 
 `.DS_Store` was committed to the repo despite `.gitignore` line 12 listing it —

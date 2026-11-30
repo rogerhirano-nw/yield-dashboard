@@ -10,7 +10,10 @@ Done. Cut over 2026-11-27; Supabase project and org deleted 2026-11-28. The
 final Supabase export (pg_dump custom format, public schema, 29 tables) is in
 Azure storage account `nwadopsyieldarchive`, container `db-archive`, blob
 `supabase/supabase_ltavpsikmmqmracvjtvk_2026-11-28.dump` (private, Cool tier,
-30-day soft delete). Restore: `pg_restore --no-owner -d <url> <file>`. The
+GRS, versioning + 30-day blob and container soft delete). Since 2026-11-30 the
+account allows no shared-key access and no public network: to download, a
+subscription Owner grants "Storage Blob Data Reader" and adds a temporary
+firewall entry for the reader's IP. Restore: `pg_restore --no-owner -d <url> <file>`. The
 Supabase-only pieces (RLS health check + lockdown, disk-IO runbook, the copy
 workflow) were removed from the repo.
 
