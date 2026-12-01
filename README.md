@@ -8,7 +8,7 @@ cache (Azure Postgres) and serving it through the AdOps dashboard
 - **Magnite DV+** — programmatic (General + Prebid Analytics datasets)
 - **Google Ad Manager (GAM)** — direct campaigns and PMP deals
 - **Pubmatic** — PMP deal reporting
-- **OpenSincera** — publisher quality + ecosystem metadata (A2CR, ads-in-view, ad refresh, page weight, Prebid module mappings) for a hardcoded watch-list of peer publishers
+- **OpenSincera** — publisher quality, tech stack (identity providers, wrappers, ad servers, data vendors, …) and mobile/desktop metrics for a hardcoded watch-list of peer publishers plus the ~20 OpenSincera rates as similar to Newsweek; ecosystem metadata and Prebid module mappings
 - **DoubleVerify Attention** — per-line-item Authentic Attention index (100-baseline) ingested from DV Pinnacle's daily email CSV via agentmail
 - **DoubleVerify IVT** — per-line-item SIVT% and GIVT% (impression-weighted, MRC standard) from the same DV Pinnacle email pipeline
 

@@ -4,6 +4,28 @@ Chronological record of shipped work. Durable "how it works" detail lives in
 `CLAUDE.md` (the feature/design sections); this file is the "what changed when,
 and why" index, keyed by PR. Newest first.
 
+## 2026-12-01 — OpenSincera: competitor intel (tech stack, user IDs, device)
+
+OpenSincera's publisher record carries a categorised `tech_stack` (identity
+providers, header-bidding wrappers, ad servers, audience/verification, video
+players, analytics, sales houses, sign-in, surveys, affiliate, encrypted
+signals), `device_level_metrics` (mobile/desktop A2CR, ads in view, refresh,
+with percentiles among all publishers) and `similar_publishers`. New
+OpenSincera sub-views on top of it:
+- **Tech stack**: every vendor × every site (● = detected), "peers use,
+  Newsweek doesn't" gaps (`dl.tech_gaps`: ≥ ¼ of peers and ≥ 2), and the stack by
+  publisher.
+- **User IDs**: identity providers per site, plus the ecosystem ranking of
+  Prebid user-ID modules — OpenSincera's module category is `id`, which #497
+  missed.
+- **Mobile vs desktop**: device metrics and percentiles.
+A **Peers** filter picks our hand-picked watch-list (default) and/or the ~20
+publishers OpenSincera rates as similar to Newsweek; the refresh now pulls
+those too (`queried_domain = "similar:<id>"`, `opensincera_similar_ids`).
+The ID-absorption card and column were removed: OpenSincera's API has no such
+field, so it always showed "—". The API doesn't expose a site's SSP list
+(per-publisher ads.txt / supply-chain endpoints 404).
+
 ## 2026-12-01 — OpenSincera › User IDs
 
 New sub-view: the most used Prebid user-ID (UID) modules across OpenSincera's

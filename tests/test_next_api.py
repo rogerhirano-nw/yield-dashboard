@@ -187,3 +187,13 @@ def test_opensincera_user_ids_view(client):
     assert "empty" not in d and d["sub"] == "ids" and "ids" in [k for k, _ in d["subtabs"]]
     assert d.get("tables") or d.get("charts")
     assert "UID = user ID" in d["note"]
+
+
+@pytest.mark.parametrize("sub", ["stack", "ids", "device", "pubs"])
+def test_opensincera_competitor_views(client, sub):
+    d = client.get(f"/api/tab/opensincera?sub={sub}").json()
+    assert "empty" not in d and d["sub"] == sub
+    assert d.get("tables") or d.get("charts")
+    assert any(f["key"] == "set" for f in d["filters"])          # peer-set picker
+    both = client.get(f"/api/tab/opensincera?sub={sub}&f.set=Our+peer+list&f.set=OpenSincera+similar").json()
+    assert "empty" not in both
