@@ -12,11 +12,11 @@ from ``next/api/campaigns._build`` (same benchmarks, bands, DV joins and
 settings), and the decision of what counts as an issue is
 ``dashboard_logic.direct_line_issues`` (tested in tests/test_direct_digest.py).
 
-Schedule: Azure Logic App ``la-sched-yield-direct-digest`` at 07:15 and 10:15 ET
+Schedule: Azure Logic App ``la-sched-yield-direct-digest`` every day at 09:00 ET, with an
+11:00 ET backup run that only sends if the 09:00 one didn't
 (docs/azure_scheduler.md). The first run whose GAM data reaches yesterday
-sends; later runs that day are quiet (``direct_digest_log``). If yesterday's
-GAM data hasn't landed, an early run waits for the next one; the last run sends
-anyway and says how old the data is.
+sends; later runs that day are quiet (``direct_digest_log``). The 09:00 run
+sends even if yesterday's GAM data hasn't landed, and says how old it is.
 
 Env: DATABASE_URL; MAIL_WEBHOOK_URL (adops@ flow) or AGENTMAIL_API_KEY +
 AGENTMAIL_INBOX_ID; DIRECT_DIGEST_TO (comma list; default Roger only).
@@ -54,7 +54,7 @@ DEFAULT_TO = "roger.hirano@newsweek.com"
 DASHBOARD_URL = os.environ.get("DASHBOARD_URL") or "https://adops.azurewebsites.net"
 # Runs at or after this ET hour are the day's last attempt: they send even if
 # yesterday's GAM data is missing (and say so).
-FINAL_HOUR_ET = int(os.environ.get("DIRECT_DIGEST_FINAL_HOUR_ET") or 10)
+FINAL_HOUR_ET = int(os.environ.get("DIRECT_DIGEST_FINAL_HOUR_ET") or 9)
 TABLES = ("gam_campaigns", "dv_attention", "dv_ivt", "dashboard_settings")
 GAM_NETWORK_ID = "22541732127"  # Newsweek's GAM network; secret GAM_NETWORK_ID wins
 SEVERITY = {"critical": "Act today", "watch": "Watch"}
@@ -569,7 +569,7 @@ def render_html(dg, checked, day, today, network, cfg, lookup, notes=()) -> str:
              '<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="640" '
              'style="max-width:640px; width:100%;"><tr><td align="center" style="padding-top:16px; '
              f'padding-right:12px; padding-bottom:16px; padding-left:12px; color:{C["label"]}; font-size:11px;">'
-             'Newsweek Ad Operations &middot; Direct Campaign Check &middot; weekdays</td></tr></table>'
+             'Newsweek Ad Operations &middot; Direct Campaign Check &middot; daily, 9 AM ET</td></tr></table>'
              '</td></tr></table>')
     return "\n".join(p).encode("ascii", "xmlcharrefreplace").decode()
 

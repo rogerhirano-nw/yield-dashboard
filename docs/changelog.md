@@ -4,6 +4,12 @@ Chronological record of shipped work. Durable "how it works" detail lives in
 `CLAUDE.md` (the feature/design sections); this file is the "what changed when,
 and why" index, keyed by PR. Newest first.
 
+## 2026-12-01 — Direct check daily at 9 AM ET
+
+Per Roger: every day (weekends too) at 09:00 ET instead of weekdays 07:15. An
+11:00 ET backup run sends only if the 09:00 one didn't; the 09:00 run sends
+even when the data is late (with a warning).
+
 ## 2026-12-01 — Direct check names who changed a line in GAM
 
 The "Changed in GAM" note on a row now says who made the change and when,

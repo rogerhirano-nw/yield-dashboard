@@ -30,7 +30,7 @@ Dashboard  https://adops.azurewebsites.net  (Entra login) │
 - **Data health:** `health_check.py` after each sweep emails adops@ a ✅/❌ verdict
   and re-runs the sweep on its own when a table is stale —
   `docs/digests_and_health_check.md`.
-- **Direct check:** `direct_digest.py` emails adops@ each weekday (07:15 ET) the
+- **Direct check:** `direct_digest.py` emails adops@ every day (09:00 ET) the
   Direct lines that need action, by section (fix in GAM / won't deliver / quality /
   upcoming), with day-to-day memory and GAM change tracking; rules in
   `dl.direct_line_issues` / `dl.digest_rows` — same doc.

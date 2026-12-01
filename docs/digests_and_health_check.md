@@ -63,9 +63,9 @@ and GitHub's failure email fires as a second signal.
 
 ## Direct campaign check (daily email)
 
-`direct_digest.py` mails adops@ one list a weekday (Logic App
-`la-sched-yield-direct-digest`, 07:15 ET with a 10:15 retry; Monday covers the
-weekend) of the Direct line items that need action. Lines are graded by the
+`direct_digest.py` mails adops@ one list every day at 09:00 ET (Logic App
+`la-sched-yield-direct-digest`; an 11:00 ET backup run sends only if the 09:00
+one didn't) of the Direct line items that need action. Lines are graded by the
 Campaigns view's own prepared frame (`next/api/campaigns._build`) plus a
 read-only GAM read at send time (creatives, delivery forecast, delivery setting,
 the settings snapshot). Rules: `dashboard_logic.direct_line_issues`,
@@ -149,8 +149,8 @@ no AM show "AM unassigned". Rows rank Act today first, then dollars at risk
 (shortfall × CPM), paid before no-charge.
 
 **One a day / data late:** a run claims the day in `direct_digest_log` before
-sending. If `gam_campaigns` doesn't reach yesterday (`report_end`), the 07:15
-run waits and the 10:15 run sends with a warning. If GAM can't be reached, the
+sending. If `gam_campaigns` doesn't reach yesterday (`report_end`), the 09:00
+run still sends, with a warning that the data is old. If GAM can't be reached, the
 email still goes, saying the GAM checks were skipped. Dry run:
 `python direct_digest.py --dry-run [--html out.html]` or
 `gh workflow run direct_digest.yml -f dry_run=true`; `-f to=<addr>` sends one
