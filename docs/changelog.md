@@ -4,6 +4,12 @@ Chronological record of shipped work. Durable "how it works" detail lives in
 `CLAUDE.md` (the feature/design sections); this file is the "what changed when,
 and why" index, keyed by PR. Newest first.
 
+## 2026-12-01 — OpenSincera: tooltips on every acronym
+
+A seller asked what A2CR meant. Every KPI tile, table header and chart title on
+the OpenSincera tab now explains its acronym or unit on hover (`OS_HELP` in
+`next/api/tabs.py`; a `help` field on the generic tab shape).
+
 ## 2026-12-01 — Direct check to adops@ (cc am@, revops@); DV targeting checks
 
 The email goes to adops@newsweek.com with am@ and revops@ in CC (repo vars

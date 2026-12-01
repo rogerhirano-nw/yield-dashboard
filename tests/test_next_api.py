@@ -166,3 +166,17 @@ def test_deck_library_shows_each_line_once():
     ]
     kept = _latest_decks(rows)
     assert [r["line_item_id"] for r in kept] == ["11,12", "21"]
+
+
+def test_opensincera_acronyms_have_tooltips(client):
+    """Every acronym / unit on the OpenSincera publisher view carries hover text."""
+    d = client.get("/api/tab/opensincera?sub=pubs").json()
+    if d.get("empty") or not d.get("tables"):
+        pytest.skip("fixture has no OpenSincera publishers")
+    cols = {c["label"]: c.get("help", "") for c in d["tables"][0]["columns"]}
+    for label, word in (("A2CR %", "Ads-to-Content"), ("GPIDs", "Global Placement"), ("CPU (s)", "processing unit"),
+                        ("Page wt (MB)", "megabytes"), ("ID absorption", "identity")):
+        if label in cols:
+            assert word in cols[label], label
+    for m in d["metrics"]:
+        assert m.get("help"), m["label"]

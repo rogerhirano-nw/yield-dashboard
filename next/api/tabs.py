@@ -88,15 +88,18 @@ def _pulled(*dfs):
     return str(max(vals)) if vals else None
 
 
-def _table(df: pd.DataFrame, cols: list[tuple[str, str, str]], title="", band_col=None):
+def _table(df: pd.DataFrame, cols: list[tuple[str, str, str]], title="", band_col=None, help=None):
+    """``help`` maps a column key to hover text for its header (acronyms, units)."""
     cols = [c for c in cols if c[0] in df]
     out = df[[c[0] for c in cols] + ([band_col] if band_col and band_col in df else [])].head(_LIMIT.get())
-    return {"title": title, "columns": [{"key": k, "label": lab, "fmt": f} for k, lab, f in cols],
+    help = help or {}
+    return {"title": title, "columns": [{"key": k, "label": lab, "fmt": f, **({"help": help[k]} if k in help else {})}
+                                        for k, lab, f in cols],
             "rows": out.to_dict("records"), "total": int(len(df)), "band": band_col}
 
 
-def _hbar(series: pd.Series, title, fmt="money", highlight=None):
-    return {"title": title, "kind": "hbar", "fmt": fmt, "highlight": highlight or [],
+def _hbar(series: pd.Series, title, fmt="money", highlight=None, help=None):
+    return {"title": title, "kind": "hbar", "fmt": fmt, "highlight": highlight or [], **({"help": help} if help else {}),
             "points": [[str(k), float(v)] for k, v in series.items()]}
 
 
@@ -325,6 +328,37 @@ OS_SCORE = [("avg_ads_to_content_ratio_pct", "A2CR %", True, "%.1f%%"), ("avg_ad
             ("id_absorption_rate", "ID absorption", False, "%.3f"), ("reseller_count", "Resellers", True, "%.0f")]
 
 
+# Hover text for every OpenSincera acronym / unit, keyed by column. Shown on
+# the KPI tiles, table headers and chart titles of the OpenSincera tab.
+OS_HELP = {
+    "avg_ads_to_content_ratio_pct": "A2CR = Ads-to-Content Ratio: share of the page taken up by ads rather than "
+                                    "content, averaged over the pages OpenSincera crawled. Lower is better.",
+    "avg_ads_in_view": "Average number of ads visible on screen at the same time. Lower means a less cluttered page.",
+    "avg_ad_refresh": "Average seconds between ad refreshes in the same slot. Higher means slower (less aggressive) refresh.",
+    "avg_page_weight": "Page weight in MB (megabytes): average data downloaded to load the page. Lower is better.",
+    "avg_cpu": "CPU (central processing unit) time in seconds: average processor time the browser spends "
+               "loading and running the page. Lower is better.",
+    "total_unique_gpids": "GPIDs = Global Placement IDs: distinct ad-slot identifiers the site sends to buyers in bid requests.",
+    "id_absorption_rate": "ID = identity. Share of the user-ID signal (identity solutions) the page passes to buyers. "
+                          "Higher is better.",
+    "total_supply_paths": "Distinct routes (seller → SSP, supply-side platform) through which buyers can reach the site's "
+                          "inventory, per ads.txt and sellers.json.",
+    "reseller_count": "Number of RESELLER entries in the site's ads.txt (sellers allowed to resell its inventory). Lower is cleaner.",
+    "primary_supply_type": "Main kind of inventory: web, app or CTV (connected TV).",
+    "updated_at": "When OpenSincera last refreshed this publisher's profile (UTC).",
+    "global_gpids": "GPIDs = Global Placement IDs: ad-slot identifiers seen across the whole ecosystem.",
+    "pubs_with_gpid": "Publishers that send a GPID (Global Placement ID) in their bid requests.",
+    "avg_user_modules_deployed": "Average number of Prebid user-ID modules per publisher.",
+    "avg_audience_providers_deployed": "Average number of audience/data providers per publisher.",
+    "webrisk_flagged_publishers": "Publishers flagged by Google Web Risk (malware, phishing, unwanted software).",
+    "known_adsystems": "Ad systems (SSPs, exchanges, ad networks) OpenSincera knows about.",
+    "sincera_ecosystem_size": "Publishers in OpenSincera's crawl.",
+    "detected_count": "Publishers where OpenSincera detected this Prebid module in the last 90 days (d = days).",
+    "adsystem_id": "OpenSincera's ID (identifier) for the ad system behind this module.",
+    "id": "OpenSincera's ID (identifier) for this record.",
+}
+
+
 def opensincera(q: Q, cfg):
     st = store()
     eco, pubs, sysd, mod = (st.get(t) for t in ("opensincera_ecosystem", "opensincera_publishers",
@@ -342,7 +376,8 @@ def opensincera(q: Q, cfg):
                           ("avg_user_modules_deployed", "Avg user modules", "num2"),
                           ("avg_audience_providers_deployed", "Avg audience providers", "num2"),
                           ("webrisk_flagged_publishers", "WebRisk-flagged", "int"), ("adult_domains", "Adult domains", "int")):
-            out["metrics"].append({"label": lab, "value": pd.to_numeric(last.get(k), errors="coerce"), "fmt": f})
+            out["metrics"].append({"label": lab, "value": pd.to_numeric(last.get(k), errors="coerce"), "fmt": f,
+                                   **({"help": OS_HELP[k]} if k in OS_HELP else {})})
         for col, lab in (("pbjs_ad_unit_media_types", "Prebid ad-unit media types"), ("pbjs_major_versions", "Prebid major versions"),
                          ("header_wrappers", "Header wrappers (by ad system)")):
             try:
@@ -368,11 +403,11 @@ def opensincera(q: Q, cfg):
             w = l_ = t = 0
             for m, lab, lower, fmt in OS_SCORE:
                 if m not in v:
-                    out["metrics"].append({"label": lab, "value": None, "fmt": ""})
+                    out["metrics"].append({"label": lab, "value": None, "fmt": "", "help": OS_HELP.get(m)})
                     continue
                 x, med = pd.to_numeric(nw.get(m), errors="coerce"), pd.to_numeric(peers[m], errors="coerce").median()
                 if pd.isna(x) or pd.isna(med):
-                    out["metrics"].append({"label": lab, "value": None, "fmt": ""})
+                    out["metrics"].append({"label": lab, "value": None, "fmt": "", "help": OS_HELP.get(m)})
                     continue
                 d = x - med
                 good = (d < 0) if lower else (d > 0)
@@ -383,7 +418,8 @@ def opensincera(q: Q, cfg):
                 else:
                     l_ += 1
                 out["metrics"].append({"label": lab, "value": fmt % x, "fmt": "text",
-                                       "sub": f"{d:+.2f} vs peer median ({fmt % med})", "good": bool(good)})
+                                       "sub": f"{d:+.2f} vs peer median ({fmt % med})", "good": bool(good),
+                                       "help": OS_HELP.get(m)})
             out["title"] = f"Newsweek vs. {len(peers)} peers"
             out["note"] = f"Newsweek beats peer median on {w} metric(s), loses on {l_}, ties on {t}."
         v["_nw"] = nwm
@@ -393,13 +429,13 @@ def opensincera(q: Q, cfg):
                                         ("avg_ad_refresh", "Ad refresh (s)", "num1"), ("avg_page_weight", "Page wt (MB)", "num2"),
                                         ("avg_cpu", "CPU (s)", "num2"), ("total_unique_gpids", "GPIDs", "int"),
                                         ("id_absorption_rate", "ID absorption", "num3"), ("total_supply_paths", "Supply paths", "int"),
-                                        ("reseller_count", "Resellers", "int"), ("updated_at", "Updated", "")]))
+                                        ("reseller_count", "Resellers", "int"), ("updated_at", "Updated", "")], help=OS_HELP))
         nwd = v.loc[v["_nw"], "domain"].astype(str).tolist()
         for col, title in (("avg_ads_to_content_ratio_pct", "A2CR by publisher (lower is better)"),
                            ("avg_ad_refresh", "Ad refresh by publisher (higher is slower)")):
             if col in v and v[col].notna().any():
                 s = v.dropna(subset=[col]).set_index("domain")[col].astype(float).sort_values()
-                out["charts"].append(_hbar(s, title, fmt="num1", highlight=nwd))
+                out["charts"].append(_hbar(s, title, fmt="num1", highlight=nwd, help=OS_HELP.get(col)))
     elif sub == "sys" and not sysd.empty:
         v = sysd
         if q.get("q"):
@@ -409,7 +445,7 @@ def opensincera(q: Q, cfg):
         out["search"] = "Name or domain…"
         out["note"] = f"{len(sysd):,} ad systems known to Sincera."
         out["tables"].append(_table(v, [("id", "ID", "int"), ("image_url", "Logo", "img"), ("name", "Name", ""),
-                                        ("canonical_domain", "Domain", ""), ("description", "Description", "")]))
+                                        ("canonical_domain", "Domain", ""), ("description", "Description", "")], help=OS_HELP))
     elif sub == "mod" and not mod.empty:
         v = mod
         if q.multi("cat"):
@@ -421,7 +457,7 @@ def opensincera(q: Q, cfg):
         out["filters"] = [{"key": "cat", "label": "Category", "options": _opts(mod, "module_category"), "selected": q.multi("cat")}]
         out["search"] = "e.g. brightcom"
         out["tables"].append(_table(v, [("id", "ID", "int"), ("module_name", "Module", ""), ("module_category", "Category", ""),
-                                        ("adsystem_id", "Ad system ID", "int"), ("detected_count", "Detections (90d)", "int")]))
+                                        ("adsystem_id", "Ad system ID", "int"), ("detected_count", "Detections (90d)", "int")], help=OS_HELP))
         if "detected_count" in v and len(v):
             out["charts"].append(_hbar(v.head(20).set_index("module_name")["detected_count"].astype(float).sort_values(),
                                        "Top 20 detected modules", fmt="int"))
