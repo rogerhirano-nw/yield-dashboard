@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 
 from health_check import (CheckResult, _ago, _data_day, _eval_freshness,
-                          build_report, should_send)
+                          build_report, parse_sweep_log, should_send)
 
 TODAY = date(2026, 6, 11)
 
@@ -31,9 +31,10 @@ def test_report_all_pass_verdict_in_subject():
     subject, body, all_ok = build_report(
         [CheckResult("a", True, "fine"), CheckResult("b", True, "fine")], TODAY)
     assert all_ok
-    assert "✅ all 2 checks passed" in subject
+    assert "✅ all data up to date" in subject
     assert "(Thu Jun 11)" in subject
-    assert "Everything is up to date." in body
+    assert "All 2 checks passed" in body
+    assert "Technical details" not in body  # only when something fails
 
 
 def test_report_failure_verdict_and_detail():
@@ -42,7 +43,7 @@ def test_report_failure_verdict_and_detail():
          CheckResult("b", False, "max(date) 2026-06-08 < required 2026-06-10")],
         TODAY)
     assert not all_ok
-    assert "❌ 1 of 2 need attention" in subject
+    assert "❌ 1 problem need a look" in subject
     assert "❌ b: max(date)" in body and "2026-06-08" in body
     # failures are listed before the passing checks
     assert body.index("❌") < body.index("✅")
@@ -63,8 +64,8 @@ def test_report_notes_remediation():
         [CheckResult("a", True, "fine")], TODAY,
         remediation="re-ran refresh sweep → success (url); recovered: a")
     assert all_ok
-    assert "after an automatic fix" in subject
-    assert "Automatic fix tried: re-ran refresh sweep" in body
+    assert "after an automatic re-run" in subject
+    assert "Re-run: re-ran refresh sweep" in body
 
 
 def test_report_still_failing_after_remediation_flags_human():
@@ -84,10 +85,9 @@ def test_data_day_rolls_over_after_the_sweep_not_at_midnight():
 
 
 def test_should_send_matrix():
-    assert should_send(False, True, None)          # failures always send
-    assert should_send(True, True, "remediated")   # auto-fix outcome sends
-    assert should_send(True, False, None)          # green morning verdict sends
-    assert not should_send(True, True, None)       # quiet green follow-up
+    assert should_send(False, True)        # failures always send
+    assert should_send(True, False)        # green verdict sends by default
+    assert not should_send(True, True)     # green + only-failures: quiet
 
 
 def test_freshness_friendly_lines():
@@ -103,9 +103,9 @@ def test_freshness_friendly_lines():
 def test_report_uses_friendly_line_when_present():
     _, body, _ = build_report(
         [CheckResult("gam_campaigns pulled", True, "last write 0.1h ago (max 26h)",
-                     friendly="GAM direct campaigns: updated 6 minutes ago")], TODAY)
-    assert "✅ GAM direct campaigns: updated 6 minutes ago" in body
-    assert "gam_campaigns pulled" in body  # still in the technical section
+                     friendly="GAM direct campaigns: updated 6 minutes ago",
+                     short="updated 6 minutes ago")], TODAY)
+    assert "✅ GAM direct campaigns — updated 6 minutes ago" in body
 
 
 def test_ago_wording():
@@ -113,3 +113,43 @@ def test_ago_wording():
     assert _ago(1) == "1 hour ago"
     assert _ago(6.2) == "6 hours ago"
     assert _ago(72) == "3 days ago"
+
+
+def test_report_groups_one_line_per_source():
+    rs = [_eval_freshness(f"{t} fresh", date(2026, 6, 10), 1, TODAY)
+          for t in ("magnite_site_daily", "magnite_dsp_daily", "magnite_deal_daily")]
+    rs.append(CheckResult("dv_ivt id format", True, "clean", friendly="x"))
+    rs.append(CheckResult("dv_ivt ↔ GAM join", True, "99%", friendly="x",
+                          short="99.5% of 2,811 line items matched to GAM"))
+    rs.append(_eval_freshness("dv_ivt fresh", date(2026, 6, 9), 3, TODAY))
+    _, body, _ = build_report(rs, TODAY)
+    assert body.count("✅ Magnite — data through Wed Jun 10") == 1
+    assert "magnite" not in body.lower().replace("magnite —", "")
+    assert ("✅ DoubleVerify invalid traffic — data through Tue Jun 9; "
+            "99.5% of 2,811 line items matched to GAM") in body
+    assert "two days behind" in body
+
+
+def test_failing_source_listed_once_as_failure():
+    rs = [_eval_freshness("magnite_site_daily fresh", date(2026, 6, 10), 1, TODAY),
+          _eval_freshness("magnite_dsp_daily fresh", date(2026, 6, 7), 1, TODAY)]
+    subject, body, ok = build_report(rs, TODAY)
+    assert not ok and "❌ 1 problem" in subject
+    assert "❌ Magnite by DSP: data stops at Sun Jun 7" in body
+    assert "✅ Magnite" not in body
+    assert "FAIL  magnite_dsp_daily fresh" in body
+
+
+def test_report_includes_sweep_notes():
+    _, body, _ = build_report([CheckResult("a", True, "fine")], TODAY,
+                              notes=["dv: line item 1 has no GAM match"])
+    assert "Notes from the refresh" in body and "• dv: line item 1" in body
+
+
+def test_parse_sweep_log():
+    log = ("2026-12-01T10:46:31.99Z 2026-12-01 10:46:31,997 WARNING ttd_chumba: not newer\n"
+           "2026-12-01T10:46:33.58Z 2026-12-01 10:46:33,586 INFO Sweep alert sent\n"
+           "2026-12-01T10:46:34.00Z 2026-12-01 10:46:34,000 ERROR Refresh failed for x\n"
+           "2026-12-01T10:46:35.00Z 2026-12-01 10:46:35,000 INFO Wrote 5 rows\n")
+    assert parse_sweep_log("ttd", log) == ["ttd: ttd_chumba: not newer",
+                                           "ttd: Refresh failed for x"]

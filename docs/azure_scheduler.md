@@ -63,7 +63,7 @@ in the last hour, checked every 15 min, severity 2) that emails
 **adops@newsweek.com** through action group `ag-adops-email`. A failure almost
 always means the GitHub token was revoked/expired or a repo moved. Related
 recipients, all AdOps since 2026-11-27: yield-dashboard vars `HEALTH_DIGEST_TO`
-(health check) and `REFRESH_ALERT_TO` (sweep failures), apple-news var
+(health check) and `REFRESH_ALERT_TO` (per-job sweep alerts, off unless `SWEEP_ALERT_EMAIL=1`; warnings now ride in the health email), apple-news var
 `ALERT_TO` (report failures).
 
 ## Operating it

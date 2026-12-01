@@ -4,6 +4,23 @@ Chronological record of shipped work. Durable "how it works" detail lives in
 `CLAUDE.md` (the feature/design sections); this file is the "what changed when,
 and why" index, keyed by PR. Newest first.
 
+## 2026-12-01 — One health email a day, worded per source
+
+On 2026-12-01 adops@ got 9+ emails: every sweep job mailed its own warnings,
+the health check was dispatched twice at 05:45 ET (the Logic App plus a
+second scheduler, every day since 2026-11-28), and each copy re-ran the
+whole sweep in parallel because Magnite had hit its 15-minute limit
+("cancelled" on 4 of the last 15 days). Now:
+- at most one health email per ET day (`health_mail_log` claim); later runs
+  re-check and remediate quietly;
+- sweep jobs no longer email (`SWEEP_ALERT_EMAIL=1` to re-enable); their
+  WARNING/ERROR lines appear in the health email as "Notes from the refresh";
+- `health_check.yml` and `refresh.yml` run one at a time (`concurrency:`);
+- Magnite job limit 15 → 30 min;
+- wording: one ✅ line per source ("✅ Magnite — data through Sun Nov 29"),
+  the DV two-day lag explained once, "Technical details" only on failures,
+  the check time in ET.
+
 ## 2026-12-01 — Alert mail keeps its line breaks
 
 The health check, sweep alerts and TAG IVT reminder (everything sent through `adops_mail.py`) arrived in Outlook as one run-on paragraph: the flow's HTML relied on a `white-space:pre-wrap` style that Outlook drops. `text_to_html` now emits a `<br>` per line and keeps indents and column gaps as `&nbsp;`. Test: `tests/test_adops_mail.py`.

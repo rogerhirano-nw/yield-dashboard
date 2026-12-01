@@ -55,8 +55,9 @@ class _IssueCollector(logging.Handler):
 
 def _run_with_alert(mode_label: str, callables: list) -> int:
     """Run each callable in sequence, catch exceptions per-callable so one
-    failure doesn't abort the rest. Sends an email alert when any WARNING+
-    log records are emitted. Returns total row count."""
+    failure doesn't abort the rest. WARNING+ records are logged (and read by
+    the daily health email); they're emailed here only with SWEEP_ALERT_EMAIL=1.
+    Returns total row count."""
     collector = _IssueCollector()
     logging.getLogger().addHandler(collector)
     total = 0
@@ -67,7 +68,10 @@ def _run_with_alert(mode_label: str, callables: list) -> int:
             logger.exception("Refresh failed for %s — continuing",
                              getattr(fn, "__name__", repr(fn)))
     logging.getLogger().removeHandler(collector)
-    if collector.records:
+    # Off by default since 2026-12-01: each job emailing its own warnings sent
+    # ~9 mails on a bad morning. The daily health email now carries the sweep's
+    # WARNING/ERROR lines (health_check.sweep_notes). SWEEP_ALERT_EMAIL=1 re-enables.
+    if collector.records and os.environ.get("SWEEP_ALERT_EMAIL", "").lower() in ("1", "true", "yes"):
         _send_sweep_alert(collector.records, total)
     logger.info("Done (%s). %d rows written.", mode_label, total)
     return total

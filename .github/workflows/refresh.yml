@@ -13,11 +13,17 @@ on:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
+# One sweep at a time: the health check's re-run used to start a second full
+# sweep in parallel when two checks fired together (2026-12-01).
+concurrency:
+  group: refresh-sweep
+  cancel-in-progress: false
+
 jobs:
 
   magnite:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30  # Magnite polls 4 reports one day at a time; 15 min ran out on 4 of 15 days (Nov 2026)
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
