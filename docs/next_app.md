@@ -79,6 +79,13 @@ Entra cookie alone would otherwise authorise a cross-site POST), and the TAG
 IVT monthly numbers + downloads. adops-next has its own
 `GITHUB_DISPATCH_TOKEN` Key Vault reference.
 
+**Hover text (acronyms, units).** The generic tab shape (`next/api/tabs.py`)
+takes an optional `help` string on a KPI tile, a table column (`_table(...,
+help={col: text})`) and a chart (`_hbar(..., help=text)`); `TabView.tsx` shows
+it as a dotted-underlined label with a native tooltip. OpenSincera's texts live
+in `OS_HELP` (A2CR, GPIDs, CPU, MB, ID absorption, supply paths, …): when that
+tab gains a column, add its entry there.
+
 **Configure** is ported (`next/api/config.py` + `Config.tsx`): a generic
 editor over `dashboard_settings` 'main' (map / list / scalar / JSON by shape,
 grouped in `SECTIONS`). Each save keeps the previous document as

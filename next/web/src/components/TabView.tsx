@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ago, isNum } from "../format";
 
 // Generic renderer for the SSP / reference tabs (next/api/tabs.py shape).
 type Fmt = "" | "int" | "money" | "money2" | "pct1" | "num1" | "num2" | "num3" | "date" | "text" | "img";
-interface Col { key: string; label: string; fmt: Fmt }
+interface Col { key: string; label: string; fmt: Fmt; help?: string }
 interface Table { title?: string; columns: Col[]; rows: Record<string, unknown>[]; total: number; band?: string | null; note?: string; collapsed?: boolean }
-interface Chart { title: string; kind: "line" | "hbar" | "bar"; points: [string, number][]; fmt: Fmt; highlight?: string[]; wide?: boolean }
+interface Chart { title: string; kind: "line" | "hbar" | "bar"; points: [string, number][]; fmt: Fmt; highlight?: string[]; wide?: boolean; help?: string }
 interface TabData {
   empty?: string; updated?: string | null; title?: string; note?: string; search?: string;
   date?: { min: string; max: string; start: string; end: string; preset: string; presets: string[] };
   filters: { key: string; label: string; options: string[]; selected: string[] }[];
-  metrics: { label: string; value: number | string | null; fmt: Fmt; sub?: string; good?: boolean }[];
+  metrics: { label: string; value: number | string | null; fmt: Fmt; sub?: string; good?: boolean; help?: string }[];
   alerts: { sev: string; text: string; table?: Table }[];
   charts: Chart[]; tables: Table[]; side_tables?: Table[]; subtabs?: [string, string][]; sub?: string;
 }
@@ -30,6 +30,11 @@ export function fmtVal(v: unknown, f: Fmt): string {
   }
 }
 
+// Hover text for acronyms / units: dotted underline + native tooltip.
+function Help({ text, children }: { text?: string; children: ReactNode }) {
+  return text ? <span className="has-help" title={text}>{children}</span> : <>{children}</>;
+}
+
 function ChartBox({ c }: { c: Chart }) {
   if (!c.points.length) return null;
   if (c.kind === "line") {
@@ -39,7 +44,7 @@ function ChartBox({ c }: { c: Chart }) {
     const x = (i: number) => P + (i / Math.max(vals.length - 1, 1)) * (W - 2 * P);
     const y = (v: number) => H - P - (v / hi) * (H - 2 * P);
     const d = vals.map((v, i) => `${i ? "L" : "M"}${x(i)} ${y(v)}`).join(" ");
-    return (<div className={"chart" + (c.wide ? " wide" : "")}><div className="chart-h">{c.title} <span>max {fmtVal(Math.max(...vals), c.fmt)}</span></div>
+    return (<div className={"chart" + (c.wide ? " wide" : "")}><div className="chart-h"><Help text={c.help}>{c.title}</Help> <span>max {fmtVal(Math.max(...vals), c.fmt)}</span></div>
       <svg viewBox={`0 0 ${W} ${H}`}><line x1={P} x2={W - P} y1={H - P} y2={H - P} stroke="var(--border)" />
         <path d={`${d} L${x(vals.length - 1)} ${H - P} L${x(0)} ${H - P} Z`} fill="var(--accent-info)" fillOpacity={0.08} />
         <path d={d} fill="none" stroke="var(--accent-info)" strokeWidth={2} vectorEffect="non-scaling-stroke" /></svg>
@@ -48,7 +53,7 @@ function ChartBox({ c }: { c: Chart }) {
   const pts = c.kind === "hbar" ? [...c.points].reverse() : c.points;
   const max = Math.max(...pts.map((p) => p[1]), 0) || 1;
   const hl = new Set(c.highlight || []);
-  return (<div className={"chart" + (c.wide ? " wide" : "")}><div className="chart-h">{c.title}</div>
+  return (<div className={"chart" + (c.wide ? " wide" : "")}><div className="chart-h"><Help text={c.help}>{c.title}</Help></div>
     <div className="bars">{pts.map(([k, v]) => (
       <div key={k} className={"bar-row" + (hl.has(k) ? " hl" : "")}><span className="bar-k" title={k}>{k}</span>
         <span className="bar-track"><span className="bar-fill" style={{ width: `${Math.max(0, v / max) * 100}%` }} /></span>
@@ -79,7 +84,7 @@ function DataTable({ t, csv }: { t: Table; csv?: string }) {
         <thead><tr>{t.columns.map((c) => (
           <th key={c.key} className={["int", "money", "money2", "pct1", "num1", "num2", "num3"].includes(c.fmt) ? "r" : ""}
             onClick={() => setSort(sort && sort[0] === c.key ? [c.key, -sort[1]] : [c.key, -1])} aria-sort={sort?.[0] === c.key ? (sort[1] > 0 ? "ascending" : "descending") : "none"}>
-            {c.label}{sort?.[0] === c.key ? (sort[1] > 0 ? " ▲" : " ▼") : ""}</th>))}</tr></thead>
+            <Help text={c.help}>{c.label}</Help>{sort?.[0] === c.key ? (sort[1] > 0 ? " ▲" : " ▼") : ""}</th>))}</tr></thead>
         <tbody>{slice.map((r, i) => (<tr key={i}>{t.columns.map((c) => {
           const band = t.band && c.key === "ecpm" ? (r[t.band] as string | null) : null;
           return (<td key={c.key} className={(["int", "money", "money2", "pct1", "num1", "num2", "num3"].includes(c.fmt) ? "r " : "") + (band === "below" ? "cell-crit" : band === "near" ? "cell-warn" : "")}>
@@ -159,7 +164,7 @@ export function TabView({ name }: { name: string }) {
       </div>
       {data.title && <h2 className="tv-title">{data.title}</h2>}
       {data.metrics.length > 0 && <div className="kpi-row kpi-row--tab">{data.metrics.map((m) => (
-        <div key={m.label} className="tile"><div className="tile-label">{m.label}</div><div className="tile-value">{m.fmt === "text" ? (m.value ?? "—") : fmtVal(isNum(m.value) ? m.value : null, m.fmt)}</div>
+        <div key={m.label} className="tile"><div className="tile-label"><Help text={m.help}>{m.label}</Help></div><div className="tile-value">{m.fmt === "text" ? (m.value ?? "—") : fmtVal(isNum(m.value) ? m.value : null, m.fmt)}</div>
           {m.sub && <div className={`tile-sub ${m.good === undefined ? "" : m.good ? "good" : "bad"}`}>{m.sub}</div>}</div>))}</div>}
       {data.note && <p className="tv-note">{data.note}</p>}
       {data.alerts.map((a, i) => (<div key={i} className={`banner sev-${a.sev}`}>{a.text}

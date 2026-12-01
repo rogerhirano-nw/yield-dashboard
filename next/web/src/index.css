@@ -130,6 +130,7 @@ main.busy { opacity: .6; transition: opacity .2s; }
 .banner.sev-amber { background: var(--state-warning-surface); color: var(--state-warning); }
 .chart { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; }
 .chart svg { width: 100%; height: auto; display: block; }
+.has-help { text-decoration: underline dotted; text-decoration-color: var(--text-secondary); text-underline-offset: 3px; cursor: help; }
 .chart-h { font-size: 12px; font-weight: 700; } .chart-h span { font-weight: 400; color: var(--text-secondary); }
 .chart-dates { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary); }
 .charts { display: grid; gap: 10px; }
