@@ -15,6 +15,7 @@ from __future__ import annotations
 import html
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 
@@ -23,9 +24,19 @@ def configured() -> bool:
     return bool(os.environ.get("MAIL_WEBHOOK_URL", "").strip())
 
 
+def _line_html(line: str) -> str:
+    # Indents and column gaps survive as non-breaking spaces; single spaces stay
+    # ordinary so long lines still wrap.
+    return re.sub(r" {2,}", lambda m: "&nbsp;" * len(m.group()), html.escape(line))
+
+
 def text_to_html(text: str) -> str:
-    """Plain text → HTML that reads like a plain-text email (client default font)."""
-    return '<div style="white-space:pre-wrap">' + html.escape(text) + "</div>"
+    """Plain text → HTML that reads like a plain-text email (client default font).
+
+    Line breaks are real <br> tags: Outlook (via the flow) drops a
+    `white-space:pre-wrap` style, which ran the whole health email into one
+    paragraph (2026-12-01)."""
+    return "<div>" + "<br>\n".join(_line_html(l) for l in text.split("\n")) + "</div>"
 
 
 def send(to: list[str], subject: str, text: str, timeout: int = 30) -> None:
