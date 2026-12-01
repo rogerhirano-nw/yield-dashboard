@@ -4,6 +4,18 @@ Chronological record of shipped work. Durable "how it works" detail lives in
 `CLAUDE.md` (the feature/design sections); this file is the "what changed when,
 and why" index, keyed by PR. Newest first.
 
+## 2026-12-01 — Daily Direct campaign digest to adops@
+
+New `direct_digest.py` / `direct_digest.yml`: one email a day (07:15 ET, retry
+10:15 ET) listing the Direct line items that need a look — no delivery, not set
+to deliver (paused / needs creatives), behind pace or set to miss goal, ended
+under goal, viewability / CTR / VCR below benchmark or dropping sharply
+yesterday, SIVT over 3%, pacing over 125%. Lines are graded by the Campaigns
+view's own prepared frame (`next/api/campaigns._build`), the rules live in
+`dashboard_logic.direct_line_issues` (tests: `tests/test_direct_digest.py`).
+Recipients: repo var `DIRECT_DIGEST_TO`. `adops_mail.send` takes an optional
+`html_body`.
+
 ## 2026-12-01 — One health email a day, worded per source
 
 On 2026-12-01 adops@ got 9+ emails: every sweep job mailed its own warnings,

@@ -1,0 +1,68 @@
+name: Direct campaign digest
+
+# One email a day to adops@ listing the Direct line items that need a look:
+# no delivery, not set to deliver, behind pace / won't hit goal, ended under
+# goal, viewability / CTR / VCR below benchmark or dropping, high IVT, ahead
+# of pace. See direct_digest.py and docs/digests_and_health_check.md.
+#
+# Trigger of record: Azure Logic App la-sched-yield-direct-digest at 07:15
+# and 10:15 ET (docs/azure_scheduler.md). The first run with yesterday's GAM
+# data sends; later runs that day are quiet (direct_digest_log). The 10:15 run
+# sends even if the data is late, and says so.
+#
+# Manual:  gh workflow run direct_digest.yml -f dry_run=true
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Print the email in the log, send nothing"
+        required: false
+        type: boolean
+        default: false
+      force:
+        description: "Send even if today's email already went out"
+        required: false
+        type: boolean
+        default: false
+      to:
+        description: "Override recipients for this run (comma list)"
+        required: false
+        type: string
+        default: ""
+
+concurrency:
+  group: direct-digest
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Build and send the digest
+        run: |
+          args=()
+          [[ "${{ inputs.dry_run }}" == "true" ]] && args+=(--dry-run)
+          # A one-off run to someone else never uses up the day's adops@ email.
+          [[ "${{ inputs.force }}" == "true" || -n "${{ inputs.to }}" ]] && args+=(--force)
+          python direct_digest.py "${args[@]}"
+        env:
+          DATABASE_URL:       ${{ secrets.DATABASE_URL }}
+          MAIL_WEBHOOK_URL:   ${{ secrets.MAIL_WEBHOOK_URL }}  # sends as adops@ (agentmail = fallback)
+          AGENTMAIL_API_KEY:  ${{ secrets.AGENTMAIL_API_KEY }}
+          AGENTMAIL_INBOX_ID: ${{ secrets.AGENTMAIL_INBOX_ID }}
+          GAM_NETWORK_ID:     ${{ secrets.GAM_NETWORK_ID }}
+          DIRECT_DIGEST_TO:   ${{ inputs.to || vars.DIRECT_DIGEST_TO }}

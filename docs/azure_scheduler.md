@@ -23,6 +23,7 @@ the GitHub token from Key Vault with its own managed identity, and calls
 | `la-sched-yield-refresh-all` | yield-dashboard | `refresh.yml` | daily 05:00 |
 | `la-sched-yield-refresh-direct` | yield-dashboard | `refresh_direct.yml` | every hour at :45 |
 | `la-sched-yield-health-check` | yield-dashboard | `health_check.yml` | 05:45 and 09:45 (was launchd on Roger's Mac) |
+| `la-sched-yield-direct-digest` | yield-dashboard | `direct_digest.yml` | 07:15 and 10:15 (Direct campaign digest; second run only sends if the first didn't) |
 | `la-sched-yield-campaign-reports` | yield-dashboard | `campaign_reports.yml` | daily 07:30 (final reports + decks) |
 | `la-sched-yield-tag-ivt` | yield-dashboard | `tag_ivt_monthly.yml` | 4th of the month 09:00 (TAG IVT deck) |
 | `la-sched-seller-cap-digest` | seller-comms | `cap_digest.yml` | every hour at :00 |
