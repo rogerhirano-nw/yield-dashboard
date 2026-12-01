@@ -52,3 +52,23 @@ def test_text_to_html_keeps_lines_and_indents():
     assert h.count("<br>") == 3
     assert "&nbsp;&nbsp;PASS&nbsp;&nbsp;dv_ivt&nbsp;&nbsp;ok" in h
     assert "a b" in h  # single spaces stay breakable
+
+
+def test_flow_5xx_is_retried_then_succeeds(monkeypatch):
+    calls = []
+
+    class Ok:
+        status = 202
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def flaky(req, timeout=30):
+        calls.append(1)
+        if len(calls) == 1:
+            raise urllib.error.HTTPError(req.full_url, 502, "bad gateway", {}, None)
+        return Ok()
+    monkeypatch.setenv("MAIL_WEBHOOK_URL", "https://example.invalid/flow")
+    monkeypatch.setattr(urllib.request, "urlopen", flaky)
+    monkeypatch.setattr(adops_mail.time, "sleep", lambda s: None)
+    adops_mail.send(["a@b.c"], "s", "t")
+    assert len(calls) == 2

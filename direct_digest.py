@@ -128,6 +128,62 @@ def _gam_client():
     return ad_manager.AdManagerClient(oc, "NewsweekDashboard/1.0", network_code=network)
 
 
+ADMANAGER_REST = "https://admanager.googleapis.com/v1"
+
+
+def change_log(since: datetime, line_ids: set) -> tuple[dict, dict]:
+    """Who changed which line item since ``since``, from GAM's change log
+    (Ad Manager REST API v1, networks.changeEvents; the SOAP API has no
+    user attribution). Returns ({line_id: [{when, who, op}]}, stats).
+    Read-only. Raises if the API refuses — callers treat that as "unknown"."""
+    from google.auth.transport.requests import AuthorizedSession
+    from google.oauth2 import service_account
+
+    creds = service_account.Credentials.from_service_account_info(
+        json.loads(os.environ["GAM_SERVICE_ACCOUNT_JSON"]),
+        scopes=["https://www.googleapis.com/auth/admanager"])
+    s = AuthorizedSession(creds)
+    net = os.environ.get("GAM_NETWORK_ID") or GAM_NETWORK_ID
+    # GAM runs this on its Change_History table and only executes a closed
+    # time range: both bounds, whole seconds, quoted (probed 2026-12-01).
+    t0 = since.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    t1 = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    flt = f'changeTime >= "{t0}" AND changeTime <= "{t1}" AND resourceType = "LINE_ITEM"'
+    url = f"{ADMANAGER_REST}/networks/{net}/changeEvents"
+    events, token = [], None
+    while True:
+        params = {"pageSize": 1000, "filter": flt, **({"pageToken": token} if token else {})}
+        r = s.get(url, params=params, timeout=60)
+        if r.status_code >= 400:
+            raise RuntimeError(f"GAM change log HTTP {r.status_code}: {r.text[:200]}")
+        j = r.json()
+        events += j.get("changeEvents") or []
+        token = j.get("nextPageToken")
+        if not token or len(events) > 50_000:
+            break
+    names: dict = {}
+    out: dict = {}
+    li_events = [e for e in events if str(e.get("resourceType", "LINE_ITEM")) == "LINE_ITEM"]
+    for e in li_events:
+        lid = str(e.get("entityId"))
+        if lid not in line_ids:
+            continue
+        u = e.get("user")
+        if u and u not in names:
+            try:
+                r = s.get(f"{ADMANAGER_REST}/{u}", timeout=30)
+                names[u] = (r.json().get("displayName") if r.status_code < 400 else None) or None
+            except Exception:  # noqa: BLE001
+                names[u] = None
+        out.setdefault(lid, []).append({"when": e.get("changeTime"), "who": names.get(u) if u else None,
+                                        "op": e.get("operationType")})
+    stats = {"events": len(events), "line_item_events": len(li_events),
+             "for_checked_lines": sum(len(v) for v in out.values()),
+             "with_user": sum(1 for v in out.values() for e in v if e["who"]),
+             "users_seen": len(names), "names_resolved": sum(1 for v in names.values() if v)}
+    return out, stats
+
+
 def _gam_all(svc, method, where):
     """Every result of a PQL statement, paged 500 at a time."""
     from googleads import ad_manager
@@ -335,7 +391,7 @@ def render_text(dg, checked, day, today, network, cfg, lookup, notes=()) -> str:
             for i in r["issues"]:
                 out.append(f"      - {dl.KIND_LABEL[i['kind']]}: {i['text']}")
             if r["changes"]:
-                out.append(f"      Changed in GAM since last run: {'; '.join(r['changes'])}")
+                out.append(f"      {' '.join(r['changes'])}")
             url = _gam_url(row, network)
             out.append(f"      {_owner(row, cfg)} · {_meta(row)}" + (f" · {url}" if url else ""))
     if dg["fixed"]:
@@ -399,7 +455,7 @@ def _row_html(r: dict, network: str, cfg: dict, first: bool) -> str:
                      f'&middot; {e(i.get("detail") or i["text"])}</div>')
     if r["changes"]:
         lines.append(f'<div style="color:#1e40af; font-size:12px; line-height:17px; padding-top:3px;">'
-                     f'&#8635; Changed in GAM since last run: {e("; ".join(r["changes"]))}</div>')
+                     f'&#8635; {e(" ".join(r["changes"]))}</div>')
     meta = " &middot; ".join(x for x in (e(_owner(row, cfg)), e(_s(row.get("seller_ae"))),
                                          e(_s(row.get("ad_format"))), f"LI {e(_s(row.get('line_item_id')))}") if x)
     url = _gam_url(row, network)
@@ -598,6 +654,16 @@ def release(engine, today: date) -> None:
         log.warning("Could not release today's claim (%s)", exc)
 
 
+def last_sent(engine, today: date) -> datetime | None:
+    """When the last email before today went out (the change log starts there)."""
+    try:
+        rows = _log(engine, "SELECT max(sent_at) AS t FROM direct_digest_log WHERE day < :d", d=today)
+        t = rows[0].t if rows else None
+        return pd.Timestamp(t).to_pydatetime() if t is not None else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def already_sent(engine, today: date) -> bool:
     try:
         return bool(_log(engine, "SELECT day FROM direct_digest_log WHERE day = :d", d=today))
@@ -674,7 +740,16 @@ def main(argv=None) -> int:
             and ((en := dl._d(r.get("end_date"))) is None or en > day)}
     hist, prev_snaps = load_memory(engine, day)
     snaps = {lid: dl.gam_snapshot(g) for lid, g in (gam or {}).items()}
-    changes = {lid: ch for lid, snap in snaps.items() if (ch := dl.snapshot_changes(prev_snaps.get(lid), snap))}
+    diffs = {lid: ch for lid, snap in snaps.items() if (ch := dl.snapshot_changes(prev_snaps.get(lid), snap))}
+    authors: dict = {}
+    if gam is not None and prev_snaps:
+        try:
+            authors, stats = change_log(last_sent(engine, today) or (now - timedelta(hours=26)), set(snaps))
+            log.info("GAM change log: %s", stats)  # counts only, no names
+        except Exception as exc:  # noqa: BLE001 — "who" is a nice-to-have
+            log.warning("GAM change log not available (%s) — changes shown without who made them", str(exc)[:300])
+    changes = {lid: [txt] for lid in set(diffs) | set(authors)
+               if (txt := dl.describe_change(diffs.get(lid, []), authors.get(lid), ET))}
     dg = dl.digest_rows(found, hist, live, changes, rules)
     dg["fixed_changes"] = {lid: changes.get(lid, []) for lid in dg["fixed"]}
     network = str(cfg.get("gam_network_id") or os.environ.get("GAM_NETWORK_ID") or GAM_NETWORK_ID)

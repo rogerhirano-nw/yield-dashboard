@@ -128,7 +128,20 @@ sizes, a targeting fingerprint, last-modified). The next run uses them to:
   ("end 2026-12-15 → 2026-12-31", "targeting changed"). The change is
   reported and the row stays until the problem is actually gone.
 
-GAM's line-item data says *when* a line changed, not *who* changed it.
+**Who made the change** comes from GAM's change log, read through the Ad
+Manager REST API v1 (beta) `networks/{code}/changeEvents`, filtered to
+`resourceType = "LINE_ITEM"` since the previous email, with each `user`
+resolved to its display name (`networks/{code}/users/{id}`). The SOAP API has no
+user attribution (`lastModifiedByApp` only names the app). The log says who
+and when but not what changed; the snapshot diff supplies that, so a row
+reads "Changed in GAM by Jen K (Mon 4:12 PM): end 2026-12-15 → 2026-12-31".
+Gotcha (probed 2026-12-01): GAM only executes a **closed** time range —
+`changeTime >= "<t0>" AND changeTime <= "<t1>"`, whole seconds, quoted; one
+bound or fractional seconds returns `PUBLISHER_QUERY_LANGUAGE_CONTEXT_ERROR_UNEXECUTABLE`.
+Same service account and key as the SOAP reads, scope
+`https://www.googleapis.com/auth/admanager`. If the call fails the email still
+shows the changes, without names. Edits made by our own automation show under
+the service account's name.
 
 Owner per row: the account manager from the dashboard's seller → AM mapping
 (`ae_names` / `account_managers`, the Campaigns Manager filter); sellers with
