@@ -1,0 +1,19 @@
+name: Inspect OpenSincera (temporary)
+on:
+  push:
+    branches: [claude/opensincera-intel]
+    paths: [scripts/inspect_opensincera.py, .github/workflows/inspect_opensincera.yml]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.11'}
+      - run: pip install requests
+      - run: python scripts/inspect_opensincera.py
+        env:
+          OPENSINCERA_TOKEN: ${{ secrets.OPENSINCERA_TOKEN }}
