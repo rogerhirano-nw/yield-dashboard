@@ -70,8 +70,8 @@ reports were 7 / 14 / 30 days. Every Magnite report now sends
   `pmp_last_bid_date` is the backup.
 
 **The cost: a day missed by every run that day is not re-pulled** —
-`_magnite_append_days` logs a WARNING naming the gap so the sweep alert email
-carries it. **Never re-widen a Magnite pull** (no `last_N` preset, no
+`_magnite_append_days` logs a WARNING naming the gap so the daily health email
+carries it ("Notes from the refresh"). **Never re-widen a Magnite pull** (no `last_N` preset, no
 multi-day start/end); `refresh_one_report` raises if a config sets one, and
 `tests/test_magnite_one_day.py` pins every call to one day.
 `scripts/seed_pmp_last_bid_date.py` refuses Magnite unless `--days=1`.

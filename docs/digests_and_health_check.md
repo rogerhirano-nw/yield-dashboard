@@ -8,7 +8,7 @@
 |---|---|---|---|---|
 | ~~Betting CPA (Spinfinite, IO1109)~~ **RETIRED** | `betting_daily_update.py` | `.github/workflows/betting_daily_digest.yml` | `BETTING_DIGEST_TO` (var) / `BETTING_DIGEST_CC` (var, optional) | `Newsweek Betting CPA digest — <yesterday>` |
 | ~~Weekly deal health (zero-bid PMP/PG deals)~~ **RETIRED** | `python -m deal_health` | ~~`.github/workflows/weekly_report.yml`~~ (deleted) | was hard-coded in the workflow (am@, adops@, revops@ + 3 sellers) | `Weekly Deal Health — <date>` |
-| Data health check | `health_check.py` | `.github/workflows/health_check.yml` | `HEALTH_DIGEST_TO` (var, **adops@newsweek.com** since 2026-11-27; code default roger.hirano@newsweek.com) | `Yield health — ✅ all N checks passed (<day>)` / `❌ N of M need attention (<day>)` |
+| Data health check | `health_check.py` | `.github/workflows/health_check.yml` | `HEALTH_DIGEST_TO` (var, **adops@newsweek.com** since 2026-11-27; code default roger.hirano@newsweek.com) | `Yield health — ✅ all data up to date (<day>)` / `❌ N problems need a look (<day>)` |
 
 The health check runs after the sweep and verifies prod data invariants: DV
 `line_item_id` hygiene (the ".0" float-suffix canary from #151), DV↔GAM join
@@ -31,11 +31,19 @@ with `HEALTH_AUTO_REMEDIATE=0` or the workflow's `remediate` input.
 six parallel sweep jobs stampede the pooler at 09:00 UTC and the initial
 connect can time out, 2026-06-11); the 09:45 UTC check re-runs the sweep
 once, immediately (the sweep itself fires 09:00 UTC / 05:00 ET); the
-13:45 UTC follow-up check retries once more ~4h later. The first green
-run of the day emails the ✅; later green runs are quiet — keyed on the
-workflow's own run history, NOT the clock, because GitHub cron drifts
-6-8h and an hour-based gate silenced entire green days (2026-06-11).
-Failures and remediation outcomes always email. Max two
+13:45 UTC follow-up check retries once more ~4h later. **No email while a retry is still coming:** a run before 09:00 ET (`HEALTH_FINAL_HOUR_ET`) whose every failure is fixable by a re-run (stale data, failed sweep) re-runs the sweep and stays quiet; the 09:45 ET run (or the 18:00 UTC dead-man) reports the outcome. Green, or a failure a re-run can't fix (id format, join rate), sends at once. **One health email per
+ET day, at most** (since 2026-12-01): the first run that sends claims the
+day in table `health_mail_log` (atomic insert); every later run re-checks
+and remediates silently, red or green. Not clock-based — GitHub cron drifts
+6-8h and an hour-based gate once silenced entire green days (2026-06-11).
+The sweep jobs no longer email their own warnings (that sent ~9 mails on
+2026-12-01); the health email lists them under "Notes from the refresh",
+read from the latest `refresh.yml` run's job logs (`sweep_notes()`).
+`SWEEP_ALERT_EMAIL=1` on a job turns its own alert back on. The email
+has one ✅ line per source and adds "Technical details" only for failures.
+`health_check.yml` and `refresh.yml` each run one at a time (`concurrency:`),
+so the two dispatches that arrive together each morning can't start two
+parallel sweeps. Max two
 sweep re-runs/day — anything still failing after that needs a human, and
 the ❌ email + red Actions run says so. The
 subject carries the verdict, so a ✅ day needs no opening; set repo
@@ -43,7 +51,7 @@ var `HEALTH_DIGEST_ONLY_FAILURES=1` to silence every green email. It is
 triggered by **Azure Logic App `la-sched-yield-health-check`** at
 05:45 + 09:45 ET (since 2026-11-27; see `docs/azure_scheduler.md` — it
 replaced the launchd job on Roger's Mac, `com.newsweek.yield-health-check`;
-redundant fires are free thanks to the run-history gate). GitHub-native cron
+redundant fires are free thanks to the one-email-per-day claim). GitHub-native cron
 drifts hours late and auto-disables after 60 days of repo inactivity, so it
 is not the trigger of record. One `schedule:` cron remains (18:00 UTC) as a **dead-man
 fallback**: quiet when an earlier run already sent today's verdict, but

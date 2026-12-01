@@ -51,11 +51,14 @@ Optional:
     HEALTH_DIGEST_ONLY_FAILURES  "1"/"true" → send only failures and
                                  remediation outcomes; quiet green runs send
                                  nothing (default: send the ✅ daily too).
-                                 Independent of this flag, only the FIRST
-                                 green run of the day emails the ✅ — later
-                                 green re-runs are quiet automatically
-                                 (run-history check, drift-proof).
+                                 Independent of this flag, at most ONE health
+                                 email goes out per ET day: the first run that
+                                 sends claims the day in health_mail_log; later
+                                 runs re-check and remediate silently.
     HEALTH_AUTO_REMEDIATE        default "1"; "0" disables the sweep re-run
+    HEALTH_FINAL_HOUR_ET         default 9: runs before this ET hour stay quiet
+                                 when every failure is fixable by a re-run
+                                 (a later run retries and reports the outcome)
     GITHUB_TOKEN / GITHUB_REPOSITORY  for the sweep-liveness check and the
                                  remediation dispatch; both are present
                                  automatically in GitHub Actions
@@ -65,12 +68,14 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import sys
 import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import sqlalchemy
 from sqlalchemy import text
@@ -128,6 +133,9 @@ class CheckResult:
     remediable: bool = False
     # Plain-English line for the email (falls back to name + detail).
     friendly: str = ""
+    # The same, without the source name, for the grouped ✅ lines
+    # ("data through Sun Nov 29"). Empty = nothing worth saying when it passes.
+    short: str = ""
 
 
 # Plain-English names for the email. Anything missing falls back to the table name.
@@ -202,6 +210,7 @@ def _check_dv_join_rate(conn, table: str) -> CheckResult:
         friendly=(f"{_label(table)}: {'' if pct >= JOIN_RATE_THRESHOLD_PCT else 'only '}"
                   f"{pct:.1f}% of {row.total:,} line items link to GAM "
                   f"(needs {JOIN_RATE_THRESHOLD_PCT:.0f}%)"),
+        short=f"{pct:.1f}% of {row.total:,} line items matched to GAM",
     )
 
 
@@ -236,6 +245,7 @@ def _eval_freshness(name: str, observed: date | None, max_age_days: int,
         remediable=True,
         friendly=(f"{label}: data through {_day(observed)}" if ok else
                   f"{label}: data stops at {_day(observed)}, should reach {_day(required)}"),
+        short=f"data through {_day(observed)}",
     )
 
 
@@ -266,6 +276,7 @@ def _check_pulled_at(conn, name: str, table: str, col: str,
         remediable=True,
         friendly=(f"{_label(table)}: updated {_ago(age_h)}" if ok else
                   f"{_label(table)}: last updated {_ago(age_h)}, should be at least daily"),
+        short=f"updated {_ago(age_h)}",
     )
 
 
@@ -297,9 +308,13 @@ def _check_sweep_workflow() -> CheckResult:
         name, ok,
         f"latest run {run['conclusion']} {age_h:.1f}h ago ({run['html_url']})",
         remediable=True,
-        friendly=(f"Daily refresh: last run succeeded {_ago(age_h)}" if ok else
-                  f"Daily refresh: last run {'succeeded' if run['conclusion'] == 'success' else 'FAILED'} "
-                  f"{_ago(age_h)}" + ("" if run["conclusion"] != "success" else ", should be daily")),
+        friendly=(f"Daily refresh: last run finished OK {_ago(age_h)}" if ok else
+                  f"Daily refresh: last run finished OK {_ago(age_h)}, should be daily"
+                  if run["conclusion"] == "success" else
+                  f"Daily refresh: last run was cancelled {_ago(age_h)} (a job ran past its time limit)"
+                  if run["conclusion"] == "cancelled" else
+                  f"Daily refresh: last run FAILED {_ago(age_h)}"),
+        short=f"last run finished OK {_ago(age_h)}",
     )
 
 
@@ -423,93 +438,229 @@ def run_checks() -> list[CheckResult]:
 # Report
 # ----------------------------------------------------------------------
 
+# One ✅ line per source; a source's checks pass or fail together in the email.
+SOURCE_GROUPS = [
+    ("Magnite", ["magnite_site_daily fresh", "magnite_dsp_daily fresh", "magnite_deal_daily fresh"]),
+    ("PubMatic deals", ["pubmatic_deals fresh"]),
+    ("GAM programmatic deals", ["gam_pmp_deals fresh"]),
+    ("GAM direct campaigns", ["gam_campaigns pulled"]),
+    ("Trade Desk (Chumba)", ["ttd_chumba fresh"]),
+    ("DoubleVerify attention", ["dv_attention fresh", "dv_attention id format", "dv_attention ↔ GAM join"]),
+    ("DoubleVerify invalid traffic", ["dv_ivt fresh", "dv_ivt id format", "dv_ivt ↔ GAM join"]),
+    ("OpenSincera", ["opensincera_ecosystem pulled", "opensincera_publishers pulled",
+                     "opensincera_adsystems pulled", "opensincera_modules pulled"]),
+    ("Stale-deal tracker", ["pmp_last_bid_date updated"]),
+    ("Daily refresh", ["refresh sweep run"]),
+]
+
+
+def _ok_lines(results: list[CheckResult]) -> list[str]:
+    """✅ lines, one per source. A source with any failing check is left out
+    here (its ❌ line names it); checks outside every group get their own line."""
+    by_name = {r.name: r for r in results}
+    used: set[str] = set()
+    out = []
+    for label, names in SOURCE_GROUPS:
+        members = [by_name[n] for n in names if n in by_name]
+        used.update(m.name for m in members)
+        if not members or not all(m.ok for m in members):
+            continue
+        parts = list(dict.fromkeys(m.short for m in members if m.short))
+        out.append(f"✅ {label}" + (f" — {'; '.join(parts)}" if parts else ""))
+    out += ["✅ " + (r.friendly or f"{r.name}: {r.detail}")
+            for r in results if r.ok and r.name not in used]
+    return out
+
+
 def build_report(results: list[CheckResult], today: date,
-                 remediation: str | None = None) -> tuple[str, str, bool]:
+                 remediation: str | None = None,
+                 notes: list[str] | None = None) -> tuple[str, str, bool]:
     """Returns (subject, body, all_ok). `remediation` is a one-line account
     of an auto-remediation attempt; results should then be the re-check.
+    `notes` are WARNING/ERROR lines from the latest sweep (sweep_notes()).
 
-    The body leads with plain-English lines (failures first) and keeps the
-    technical name/detail of every check in a section at the bottom."""
+    Failures first, in plain English, with what to do; then one ✅ line per
+    source; then the sweep's notes. Technical detail only for failures."""
     n_fail = sum(1 for r in results if not r.ok)
     all_ok = n_fail == 0
     n = len(results)
     day = f"{today:%a} {today:%b} {today.day}"
     if all_ok:
-        subject = f"Yield health — ✅ all {n} checks passed"
-        if remediation:
-            subject += " (after an automatic fix)"
+        subject = (f"Yield health — ✅ all data up to date ({day})" if not remediation else
+                   f"Yield health — ✅ up to date after an automatic re-run ({day})")
     else:
-        subject = f"Yield health — ❌ {n_fail} of {n} need attention"
-    subject += f" ({day})"
+        subject = f"Yield health — ❌ {n_fail} problem{'s' if n_fail != 1 else ''} need a look ({day})"
 
-    def line(r: CheckResult) -> str:
-        return ("✅ " if r.ok else "❌ ") + (r.friendly or f"{r.name}: {r.detail}")
-
-    lines = [f"Yield dashboard data health — {day}", ""]
+    lines: list[str] = []
     if all_ok:
-        lines += ["Everything is up to date.", ""]
+        lines += [(f"All {n} checks passed." if n != 1 else "The check passed.")
+                  + " The dashboard has current data from every source.", ""]
+        if remediation:
+            lines += ["The morning refresh didn't finish cleanly, so it was re-run automatically "
+                      "and that fixed it.", f"Re-run: {remediation}", ""]
     else:
-        lines += [f"{n_fail} of {n} checks need attention:", ""]
-        lines += [line(r) for r in results if not r.ok]
-        lines += ["", "Everything else is fine:", ""]
-    lines += [line(r) for r in results if r.ok]
-    lines.append("")
-    if remediation:
-        lines.append(f"Automatic fix tried: {remediation}")
-    if not all_ok:
-        lines.append(
-            "Still failing after the automatic fix, so a person needs to look."
-            if remediation else
-            "To retry the data refresh: gh workflow run refresh.yml "
-            "(details in CLAUDE.md and docs/)."
-        )
+        lines += [f"{n_fail} of {n} checks failed:", ""]
+        lines += ["❌ " + (r.friendly or f"{r.name}: {r.detail}") for r in results if not r.ok]
         lines.append("")
-    lines.append("Technical details")
-    width = max(len(r.name) for r in results)
-    for r in results:
-        lines.append(f"  {'PASS' if r.ok else 'FAIL'}  {r.name.ljust(width)}  {r.detail}")
-    lines.append("")
-    lines.append(f"Generated by yield-dashboard.health_check at "
-                 f"{datetime.now(timezone.utc).isoformat()}.")
+        if remediation:
+            lines += [f"Automatic fix tried: {remediation}",
+                      "It still fails after today's re-runs, so a person needs to look.", ""]
+        lines += ["What to do: re-run the refresh in GitHub (Actions → Refresh cache → "
+                  "Run workflow, or `gh workflow run refresh.yml`). If it fails again, "
+                  "see docs/handover.md.", "", "Working normally:", ""]
+    lines += _ok_lines(results)
+    if any(r.name.startswith("dv_") and r.ok for r in results):
+        lines += ["", "DoubleVerify data always runs about two days behind the other sources; "
+                      "that is expected."]
+    if notes:
+        lines += ["", "Notes from the refresh (warnings logged by the sweep):"]
+        lines += [f"  • {n_}" for n_ in notes]
+    if not all_ok:
+        lines += ["", "Technical details"]
+        lines += [f"  FAIL  {r.name}: {r.detail}" for r in results if not r.ok]
+    now_et = datetime.now(ZoneInfo("America/New_York"))
+    lines += ["", f"Checked {now_et:%-I:%M %p} ET by health_check.py (yield-dashboard). "
+                  "This is the only health email today."]
     return subject, "\n".join(lines), all_ok
 
 
-def _already_verdicted_today() -> bool:
-    """True when an earlier run of this workflow already completed
-    successfully today (UTC) — i.e. a ✅ verdict has been emailed.
+# ----------------------------------------------------------------------
+# Sweep notes: the sweep jobs no longer email on their own; their
+# WARNING/ERROR lines ride along in this one email instead.
+# ----------------------------------------------------------------------
 
-    Used to quiet green re-runs WITHOUT assuming punctual scheduling:
-    GitHub cron drifts hours (observed 6-8h on 2026-06-10/11), so the
-    previous hour-of-day gate pushed every run past the cutoff and green
-    days emailed nothing at all. Failed runs exit non-zero → conclusion
-    'failure' → don't count, so the next run still reports."""
+_LOG_LINE = re.compile(r"\d{2}:\d{2}:\d{2},\d{3} (WARNING|ERROR) (.+)$")
+SWEEP_NOTES_MAX = 12
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):  # noqa: ANN002, ANN003
+        return None
+
+
+def _gh_text(path: str, *, token: str) -> str:
+    """GET a GitHub endpoint that answers with a redirect to plain text (job
+    logs). The redirect target is a signed URL, fetched without our token."""
+    api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+    req = urllib.request.Request(f"{api}{path}", headers={
+        "Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
+    try:
+        with urllib.request.build_opener(_NoRedirect).open(req, timeout=30) as r:
+            return r.read().decode(errors="replace")
+    except urllib.error.HTTPError as e:
+        if e.code not in (301, 302, 303, 307, 308):
+            raise
+        with urllib.request.urlopen(e.headers["Location"], timeout=60) as r:
+            return r.read().decode(errors="replace")
+
+
+def parse_sweep_log(job: str, log: str) -> list[str]:
+    out = []
+    for line in log.splitlines():
+        m = _LOG_LINE.search(line)
+        if m and "Sweep alert" not in m.group(2):
+            msg = m.group(2).strip()
+            out.append(f"{job}: {msg[:200]}{'…' if len(msg) > 200 else ''}")
+    return out
+
+
+def sweep_notes() -> list[str]:
+    """WARNING/ERROR lines from the latest completed refresh.yml run, one per
+    distinct message, capped. Empty when there's no token or anything fails."""
     token = os.environ.get("GITHUB_TOKEN")
     repo = os.environ.get("GITHUB_REPOSITORY")
     if not token or not repo:
-        return False
-    today = datetime.now(timezone.utc).date().isoformat()
+        return []
     try:
-        data = _gh_api(
-            f"/repos/{repo}/actions/workflows/health_check.yml/runs"
-            f"?status=success&created=%3E%3D{today}&per_page=10",
-            token=token,
-        )
-    except Exception as exc:  # noqa: BLE001 — fail open: a duplicate ✅ beats silence
-        logger.warning("Could not check today's run history (%s) — sending anyway", exc)
-        return False
-    current = str(os.environ.get("GITHUB_RUN_ID") or "")
-    return any(str(r.get("id")) != current
-               for r in (data.get("workflow_runs") or []))
+        runs = _gh_api(f"/repos/{repo}/actions/workflows/refresh.yml/runs"
+                       "?status=completed&per_page=1", token=token).get("workflow_runs") or []
+        if not runs:
+            return []
+        jobs = _gh_api(f"/repos/{repo}/actions/runs/{runs[0]['id']}/jobs?per_page=50",
+                       token=token).get("jobs") or []
+        notes: list[str] = []
+        for job in jobs:
+            notes += parse_sweep_log(job["name"], _gh_text(
+                f"/repos/{repo}/actions/jobs/{job['id']}/logs", token=token))
+    except Exception as exc:  # noqa: BLE001 — notes are a nicety, never block the verdict
+        logger.warning("Could not read the sweep's log (%s) — sending without notes", exc)
+        return []
+    notes = list(dict.fromkeys(notes))
+    if len(notes) > SWEEP_NOTES_MAX:
+        extra = len(notes) - SWEEP_NOTES_MAX
+        notes = notes[:SWEEP_NOTES_MAX] + [f"…and {extra} more in the run log"]
+    return notes
 
 
-def should_send(all_ok: bool, only_failures: bool,
-                remediation: str | None) -> bool:
-    """Failures always send. Remediation outcomes always send — you want to
-    know the system healed itself even on a quiet day. A green run with
-    nothing to report sends unless suppressed: by repo var
-    HEALTH_DIGEST_ONLY_FAILURES, or because today's ✅ verdict already went
-    out on an earlier run (_already_verdicted_today)."""
-    return (not all_ok) or remediation is not None or not only_failures
+# ----------------------------------------------------------------------
+# One email per day
+# ----------------------------------------------------------------------
+
+def _et_today() -> date:
+    return datetime.now(ZoneInfo("America/New_York")).date()
+
+
+def _mail_log(sql: str, **params) -> list:
+    engine = sqlalchemy.create_engine(os.environ["DATABASE_URL"], pool_size=1, max_overflow=0,
+                                      connect_args={"connect_timeout": 10})
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(
+                "CREATE TABLE IF NOT EXISTS health_mail_log ("
+                " day date PRIMARY KEY, sent_at timestamptz NOT NULL, ok boolean NOT NULL)"))
+            res = conn.execute(text(sql), params)
+            return list(res) if res.returns_rows else []
+    finally:
+        engine.dispose()
+
+
+def claim_todays_email(ok: bool) -> bool:
+    """Atomically claim today's (ET) one health email. True = this run sends.
+    Two runs started together can't both win. Fails open (True) when the DB
+    can't be reached: a duplicate beats silence."""
+    try:
+        return bool(_mail_log(
+            "INSERT INTO health_mail_log (day, sent_at, ok) VALUES (:d, now(), :ok) "
+            "ON CONFLICT (day) DO NOTHING RETURNING day", d=_et_today(), ok=ok))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not check today's mail log (%s) — sending anyway", exc)
+        return True
+
+
+def release_todays_email() -> None:
+    """Undo the claim when the send failed, so a later run can still send."""
+    try:
+        _mail_log("DELETE FROM health_mail_log WHERE day = :d", d=_et_today())
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not release today's mail claim (%s)", exc)
+
+
+# Runs at or after this ET hour are the day's last attempt (the 09:45 ET
+# Logic App run and the 18:00 UTC dead-man cron). Earlier runs hold back a
+# failure a later run can still fix. Logic Apps fire on time, so the clock is
+# safe here; a drifting GitHub cron only makes a run later, i.e. final.
+FINAL_ATTEMPT_HOUR_ET = int(os.environ.get("HEALTH_FINAL_HOUR_ET") or 9)
+
+
+def is_final_attempt(now: datetime | None = None) -> bool:
+    now = now or datetime.now(timezone.utc)
+    return now.astimezone(ZoneInfo("America/New_York")).hour >= FINAL_ATTEMPT_HOUR_ET
+
+
+def hold_for_retry(results: list[CheckResult], final: bool) -> bool:
+    """True = say nothing yet: something failed, every failure is one a sweep
+    re-run can fix, and a later run today will try again. Failures a re-run
+    can't fix (id format, join rate) are reported at once."""
+    failing = [r for r in results if not r.ok]
+    return bool(failing) and not final and all(r.remediable for r in failing)
+
+
+def should_send(all_ok: bool, only_failures: bool) -> bool:
+    """Whether this run's verdict is worth an email at all. Failures always
+    are; a green day is unless HEALTH_DIGEST_ONLY_FAILURES. Separately, only
+    the first run of the day that wants to send actually does
+    (claim_todays_email): later runs re-check and remediate silently."""
+    return (not all_ok) or not only_failures
 
 
 def send_via_agentmail(api_key: str, inbox_id: str, to: list[str],
@@ -562,42 +713,47 @@ def main(argv: list[str]) -> int:
                 notes.append(f"recovered: {', '.join(sorted(recovered))}")
             remediation = "; ".join(notes)
 
+    notes = [] if dry_run else sweep_notes()
     subject, body, all_ok = build_report(
-        results, datetime.now(timezone.utc).date(), remediation=remediation)
+        results, _et_today(), remediation=remediation, notes=notes)
 
     print(subject)
     print(body)
 
     only_failures = (os.environ.get("HEALTH_DIGEST_ONLY_FAILURES") or "").lower() \
         in ("1", "true", "yes")
-    # Quiet green re-runs once today's ✅ has gone out — keyed on the
-    # workflow's own run history rather than the clock, so scheduling
-    # drift can't silence the first verdict of the day.
-    if not only_failures and not dry_run and all_ok:
-        only_failures = _already_verdicted_today()
     if dry_run:
         logger.info("--dry-run: not sending")
-    elif not should_send(all_ok, only_failures, remediation):
-        logger.info("Quiet green run (verdict already sent today) — not sending")
+    elif hold_for_retry(results, is_final_attempt()):
+        logger.info("Still failing but fixable; the %d:45 ET run will retry and report — "
+                    "not sending yet", FINAL_ATTEMPT_HOUR_ET)
+    elif not should_send(all_ok, only_failures):
+        logger.info("Green and HEALTH_DIGEST_ONLY_FAILURES is set — not sending")
+    elif not claim_todays_email(all_ok):
+        logger.info("Today's health email already went out — not sending another")
     else:
         to = [a.strip() for a in
               (os.environ.get("HEALTH_DIGEST_TO") or DEFAULT_RECIPIENT).split(",")
               if a.strip()]
         import adops_mail
         sent = False
-        if adops_mail.configured():
-            try:
-                adops_mail.send(to, subject, body)
-                logger.info("Sent to %s via the AdOps mail flow (from adops@)", to)
-                sent = True
-            except Exception as e:  # noqa: BLE001 — fall back to agentmail
-                logger.warning("AdOps mail flow failed (%s) — falling back to agentmail", e)
-        if not sent:
-            resp = send_via_agentmail(
-                os.environ["AGENTMAIL_API_KEY"], os.environ["AGENTMAIL_INBOX_ID"],
-                to, subject, body,
-            )
-            logger.info("Sent to %s: %s", to, resp.get("message_id") or resp)
+        try:
+            if adops_mail.configured():
+                try:
+                    adops_mail.send(to, subject, body)
+                    logger.info("Sent to %s via the AdOps mail flow (from adops@)", to)
+                    sent = True
+                except Exception as e:  # noqa: BLE001 — fall back to agentmail
+                    logger.warning("AdOps mail flow failed (%s) — falling back to agentmail", e)
+            if not sent:
+                resp = send_via_agentmail(
+                    os.environ["AGENTMAIL_API_KEY"], os.environ["AGENTMAIL_INBOX_ID"],
+                    to, subject, body,
+                )
+                logger.info("Sent to %s: %s", to, resp.get("message_id") or resp)
+        except Exception:
+            release_todays_email()
+            raise
 
     return 0 if all_ok else 1
 
