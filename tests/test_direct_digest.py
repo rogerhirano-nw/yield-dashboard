@@ -335,6 +335,21 @@ def test_ivt_without_ids_targeting_is_a_gam_fix():
     assert unread["section"] == "quality" and "couldn't read" in unread["detail"]
 
 
+def test_every_dv_line_needs_ids_targeting():
+    g = {"delivery_rate": "EVENLY", "ivt_avoidance": False, "vlp_floor": None}
+    i = by_kind(line(gam=g))["dv_ids"]
+    assert i["section"] == "fix" and i["severity"] == "critical"
+    assert by_kind(line(gam=dict(g, ivt_avoidance=True))) == {}
+    assert by_kind(line(ad_format="Apple News", gam=g)) == {}
+    assert by_kind(line(line_item_name="X_Newsletter_Y", gam=g)) == {}
+    assert by_kind(line()) == {}  # GAM not read: say nothing
+    up = by_kind(line(start_date=DAY + timedelta(days=4), lifetime_impressions_delivered=0, gam=g))["dv_ids"]
+    assert up["section"] == "upcoming"
+    # already flagged for SIVT: the IVT row says it, not a second row
+    both = by_kind(line(sivt=4.2, sivt_band="red", ivt_monitored=50_000, gam=g))
+    assert "dv_ids" not in both and both["ivt"]["section"] == "fix"
+
+
 def test_low_viewability_checks_vlp():
     drop = dict(viewable_imps_1d=5_000, measurable_imps_1d=10_000, view_prior=72.0)
     no_vlp = by_kind(line(**drop, gam={"delivery_rate": "EVENLY", "ivt_avoidance": True, "vlp_floor": None}))

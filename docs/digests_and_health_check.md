@@ -75,7 +75,7 @@ the settings snapshot). Rules: `dashboard_logic.direct_line_issues`,
 
 | Section | What lands there | Act today when |
 |---|---|---|
-| **Fix in GAM today** | running line with no delivery; running or starting-by-tomorrow line whose GAM status can't serve (Paused, Needs creatives, …) or with no active creative / an expected size without one; delivery set to "As fast as possible" | no delivery 2+ days or never; not live or no creatives and starting by tomorrow; ASAP always |
+| **Fix in GAM today** | running line with no delivery; running or starting-by-tomorrow line whose GAM status can't serve (Paused, Needs creatives, …) or with no active creative / an expected size without one; delivery set to "As fast as possible"; no DV invalid-traffic avoidance (`ids` ≠ 1) where DV applies | no delivery 2+ days or never; not live or no creatives and starting by tomorrow; ASAP always |
 | **Won't deliver as planned** | pace under 90% of target; GAM forecast under goal; (setting unreadable) on course to reach goal more than 3 days early | pace under 75% and the last 3 days' average doesn't cover the daily need; forecast under 80% and running or starting today |
 | **Quality drops** | viewability or completion down 10+ pts yesterday, CTR halved, lifetime viewability under half its benchmark, DV SIVT ≥ 3% | SIVT ≥ 10% |
 | **Starting in the next 7 days** | the same GAM checks (creatives, forecast, ASAP) on lines that start after tomorrow | never (there's still time) |
@@ -109,7 +109,9 @@ Change any of them per key in the dashboard settings JSON under
   Traffic Avoidance", values 0/1; Roger, 2026-12-01). Then it's a GAM fix: the
   row moves to *Fix in GAM today*, Act today. "On" means every top-level OR
   branch of the line's custom targeting carries `ids IS_NOT 1` (or `ids IS 0`).
-  Not checked on Apple News or newsletter lines — DV's pre-bid keys don't
+  **Every** running or starting-within-7-days line DV applies to is checked
+  too (Roger, 2026-12-01): no `ids` ≠ 1 → *Fix in GAM today* ("DV IVT"), Act
+  today, or *Starting in the next 7 days* before launch. Not checked on Apple News or newsletter lines — DV's pre-bid keys don't
   work there (`dv_targeting_skip_formats`; newsletters are matched by
   "newsletter" in the line-item or order name, `dv_targeting_skip_name_words`).
   Newsletter lines aren't graded on viewability either (Active View can't

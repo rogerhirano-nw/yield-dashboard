@@ -1606,7 +1606,8 @@ DIGEST_DEFAULTS = {
 DIGEST_SECTIONS = [
     ("fix", "Fix in GAM today",
      "Broken now and fixable in GAM: not delivering, paused or without creatives while live or "
-     "about to start, or set to deliver as fast as possible."),
+     "about to start, set to deliver as fast as possible, or missing DV's invalid-traffic "
+     "avoidance (ids ≠ 1)."),
     ("goal", "Won't deliver as planned",
      "Needs a decision, biggest dollars first. Pace under 90% of target (Act today under 75% when "
      "the last 3 days aren't catching up); or GAM forecast under 90% of goal (95% in the last 10 "
@@ -1615,8 +1616,8 @@ DIGEST_SECTIONS = [
      "A heads-up for the seller or DoubleVerify, not fixable in GAM: viewability or video "
      "completion down 10+ pts yesterday, CTR halved, SIVT 3% or more (Act today over 10%)."),
     ("upcoming", "Starting in the next 7 days",
-     "Still time to fix before launch: missing creatives, GAM forecast short of goal, or set to "
-     "deliver as fast as possible."),
+     "Still time to fix before launch: missing creatives, GAM forecast short of goal, set to "
+     "deliver as fast as possible, or no DV invalid-traffic avoidance (ids ≠ 1)."),
 ]
 
 # Issue kinds, in the order they rank inside a row, with their row label
@@ -1626,6 +1627,7 @@ DIGEST_KINDS = [
     ("not_live", "Not live", "fix"),
     ("creatives", "Creatives", "fix"),
     ("asap", "ASAP", "fix"),
+    ("dv_ids", "DV IVT", "fix"),
     ("overbooked", "Forecast", "goal"),
     ("behind", "Pace", "goal"),
     ("runout", "Runs out early", "goal"),
@@ -1926,6 +1928,14 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
             add("ivt", "critical" if s >= r["ivt_critical_pct"] else "watch",
                 f"Sophisticated invalid traffic {s:.1f}% (DoubleVerify)" + on.replace(" · ", "; "),
                 value=f"{s:.1f}%", sub="SIVT", detail="Sophisticated invalid traffic (DoubleVerify)" + on)
+
+    # Every line DV applies to should avoid invalid traffic up front (Roger,
+    # 2026-12-01), not just the ones already showing it. A line already
+    # flagged for SIVT says this in its own row.
+    if (dv_read and dv_applies and not gam.get("ivt_avoidance") and window_ok and not goal_met
+            and not any(i["kind"] == "ivt" for i in out)):
+        add("dv_ids", "critical", "Doesn't target ids ≠ 1 (DV Invalid Traffic Avoidance) — add it in GAM",
+            value="ids", sub="not set", detail="No DV Invalid Traffic Avoidance (ids ≠ 1) in the targeting")
 
     if gam:
         for i in gam_line_issues(gam, row, data_day, r):
