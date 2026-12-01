@@ -186,3 +186,47 @@ def test_collect_on_production_shaped_db(fixture_db):
     for f in found:
         assert f["issues"] and all(i["kind"] in dict(dl.DIGEST_KINDS) for i in f["issues"])
     assert dd.render_html(found, checked, day, date.today(), "")
+
+
+# ── live GAM checks (creatives, forecast) ───────────────────────────────
+def gam(placeholders=((300, 250), (728, 90)), licas=(("ACTIVE", (300, 250)), ("ACTIVE", (728, 90))),
+        forecast=None, **kw):
+    g = {"placeholders": [{"w": w, "h": h, "size_type": "PIXEL"} for w, h in placeholders],
+         "licas": [{"status": st, "sizes": [sz]} for st, sz in licas],
+         "video": False, "skip_inventory_check": False, "forecast": forecast}
+    g.update(kw)
+    return g
+
+
+def test_creative_gaps():
+    g = dl.creative_gaps([{"w": 300, "h": 250}, {"w": 728, "h": 90}, {"w": 1, "h": 1}],
+                         [{"status": "ACTIVE", "sizes": [(300, 250)]}, {"status": "INACTIVE", "sizes": [(728, 90)]}])
+    assert g == {"active": 1, "inactive": 1, "missing": ["728x90"]}  # 1x1 is covered by any active
+    assert dl.creative_gaps([{"w": 1, "h": 1}], [])["missing"] == ["1x1"]
+
+
+def test_missing_creatives():
+    assert kinds(line(gam=gam())) == []
+    some = dl.direct_line_issues(line(gam=gam(licas=[("ACTIVE", (300, 250))])), DAY)[0]
+    assert some["kind"] == "creatives" and some["severity"] == "watch" and "728x90" in some["text"]
+    none_ = line(start_date=DAY + timedelta(days=1), lifetime_impressions_delivered=0,
+                 gam=gam(licas=[("INACTIVE", (300, 250))]))
+    i = dl.direct_line_issues(none_, DAY)[0]
+    assert i["kind"] == "creatives" and i["severity"] == "critical" and "1 inactive" in i["text"]
+    # next week: worth knowing, not urgent
+    later = line(start_date=DAY + timedelta(days=5), lifetime_impressions_delivered=0, gam=gam(licas=[]))
+    assert dl.direct_line_issues(later, DAY)[0]["severity"] == "watch"
+    # video lines aren't size-matched; "Needs creatives" status already says it
+    assert kinds(line(gam=gam(licas=[("ACTIVE", (640, 360))], video=True))) == []
+    assert kinds(line(status="Needs creatives", gam=gam(licas=[]))) == ["not_live"]
+
+
+def test_overbooked_forecast():
+    short = line(gam=gam(forecast={"predicted": 100_000, "delivered": 110_000}))  # 70% of 300k
+    i = dl.direct_line_issues(short, DAY)[0]
+    assert i["kind"] == "overbooked" and i["severity"] == "critical" and i["value"] == "70%"
+    assert dl.direct_line_issues(line(gam=gam(forecast={"predicted": 160_000, "delivered": 110_000})),
+                                 DAY)[0]["severity"] == "watch"  # 90%
+    assert kinds(line(gam=gam(forecast={"predicted": 190_000, "delivered": 110_000}))) == []
+    assert kinds(line(line_item_type="SPONSORSHIP", gam=gam(forecast={"predicted": 0, "delivered": 0}))) == []
+    assert kinds(line(gam=gam(forecast={"predicted": 0, "delivered": 0}, skip_inventory_check=True))) == []

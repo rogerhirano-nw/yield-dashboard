@@ -105,17 +105,107 @@ def data_day(df: pd.DataFrame, today: date) -> date:
     return today - timedelta(days=1)
 
 
+# ── live GAM checks: creatives + delivery forecast ──────────────────────
+GAM_V = "v202605"
+
+
+def _gam_client():
+    import tempfile
+
+    from googleads import ad_manager, oauth2
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
+        f.write(os.environ["GAM_SERVICE_ACCOUNT_JSON"])
+        key = f.name
+    try:
+        oc = oauth2.GoogleServiceAccountClient(key, "https://www.googleapis.com/auth/dfp")
+        oc.Refresh()
+    finally:
+        os.unlink(key)
+    network = os.environ.get("GAM_NETWORK_ID") or GAM_NETWORK_ID
+    return ad_manager.AdManagerClient(oc, "NewsweekDashboard/1.0", network_code=network)
+
+
+def _gam_all(svc, method, where):
+    """Every result of a PQL statement, paged 500 at a time."""
+    from googleads import ad_manager
+    sb = ad_manager.StatementBuilder(version=GAM_V).Where(where).Limit(500)
+    out = []
+    while True:
+        page = getattr(svc, method)(sb.ToStatement())
+        res = list(getattr(page, "results", None) or [])
+        out += res
+        if len(res) < 500:
+            return out
+        sb.offset += 500
+
+
+def gam_checks(line_ids: list[str]) -> dict[str, dict]:
+    """{line_item_id: {placeholders, licas, video, skip_inventory_check,
+    forecast}} from GAM for these lines. Read-only."""
+    if not line_ids:
+        return {}
+    client = _gam_client()
+    li_svc = client.GetService("LineItemService", version=GAM_V)
+    lica_svc = client.GetService("LineItemCreativeAssociationService", version=GAM_V)
+    cr_svc = client.GetService("CreativeService", version=GAM_V)
+    fc_svc = client.GetService("ForecastService", version=GAM_V)
+    ids = [int(x) for x in line_ids]
+    out: dict[str, dict] = {}
+    for i in range(0, len(ids), 300):
+        chunk = ",".join(map(str, ids[i:i + 300]))
+        for li in _gam_all(li_svc, "getLineItemsByStatement", f"id IN ({chunk})"):
+            out[str(li.id)] = {
+                "placeholders": [{"w": p.size.width, "h": p.size.height, "size_type": p.creativeSizeType}
+                                 for p in (li.creativePlaceholders or [])],
+                "licas": [], "video": str(li.environmentType) == "VIDEO_PLAYER",
+                "skip_inventory_check": bool(getattr(li, "skipInventoryCheck", False)),
+                "forecast": None,
+            }
+        for la in _gam_all(lica_svc, "getLineItemCreativeAssociationsByStatement",
+                           f"lineItemId IN ({chunk}) AND status != 'DELETED'"):
+            if str(la.lineItemId) in out:
+                out[str(la.lineItemId)]["licas"].append({
+                    "creative_id": la.creativeId, "status": str(la.status),
+                    "sizes": [(z.width, z.height) for z in (getattr(la, "sizes", None) or [])]})
+    # Creative sizes for LICAs without an override.
+    need = sorted({la["creative_id"] for g in out.values() for la in g["licas"] if not la["sizes"]})
+    size = {}
+    for i in range(0, len(need), 300):
+        for c in _gam_all(cr_svc, "getCreativesByStatement", f"id IN ({','.join(map(str, need[i:i + 300]))})"):
+            if getattr(c, "size", None) is not None:
+                size[c.id] = (c.size.width, c.size.height)
+    for g in out.values():
+        for la in g["licas"]:
+            if not la["sizes"] and la["creative_id"] in size:
+                la["sizes"] = [size[la["creative_id"]]]
+    # Delivery forecast, one line at a time: one bad line fails a whole batch.
+    for lid, g in out.items():
+        if g["skip_inventory_check"]:
+            continue
+        try:
+            fc = fc_svc.getDeliveryForecastByIds([int(lid)], {"ignoredLineItemIds": []})
+            for f in (getattr(fc, "lineItemDeliveryForecasts", None) or []):
+                g["forecast"] = {"predicted": f.predictedDeliveryUnits, "delivered": f.deliveredUnits}
+        except Exception as exc:  # noqa: BLE001 — paused/not-forecastable lines error out
+            log.info("no GAM forecast for %s: %s", lid, str(exc)[:120])
+    return out
+
+
 # ── issues ──────────────────────────────────────────────────────────────
-def collect(df: pd.DataFrame, day: date, cfg: dict) -> tuple[list[dict], int]:
+def collect(df: pd.DataFrame, day: date, cfg: dict, gam: dict | None = None) -> tuple[list[dict], int]:
     """[{line…, issues}] for every line with at least one issue, and the number
-    of Direct lines checked (in flight past the data day, or starting by
-    tomorrow). Lines whose last day was the data day are over and skipped."""
+    of Direct lines checked (in flight past the data day, or starting within
+    ``gam_window_days``). Lines whose last day was the data day are over and
+    skipped. ``gam``: live GAM reads by line id (gam_checks)."""
     rules = cfg.get("direct_digest") or {}
+    window = int({**dl.DIGEST_DEFAULTS, **rules}["gam_window_days"])
     checked, out = 0, []
     for r in df.to_dict("records"):
         start, end = dl._d(r.get("start_date")), dl._d(r.get("end_date"))
-        if start is None or start > day + timedelta(days=2) or (end is not None and end <= day):
+        if start is None or start > day + timedelta(days=window) or (end is not None and end <= day):
             continue
+        if gam is not None:
+            r["gam"] = gam.get(str(r.get("line_item_id")))
         checked += 1
         issues = dl.direct_line_issues(r, day, rules)
         if issues:
@@ -178,9 +268,11 @@ C = {"page": "#fefcf6", "card": "#ffffff", "tint": "#f6f2e6", "border": "#e7e0c9
      "critical": "#c41608", "critical_bg": "#fde8e6", "warning": "#8a6d00", "warning_bg": "#f8efcc"}
 SANS = "'Franklin Gothic Book','Libre Franklin','Helvetica Neue',Helvetica,Arial,sans-serif"
 SERIF = "Georgia,'Times New Roman',serif"
-SHORT_TILE = {"Behind pace / won't hit goal": "Behind pace", "Not set to deliver": "Not live",
+SHORT_TILE = {"Behind pace / won't hit goal": "Behind pace", "Overbooked (GAM forecast)": "Overbooked",
+              "Missing creatives": "Creatives", "Not set to deliver": "Not live",
               "Video completion": "Completion", "Invalid traffic": "Invalid traffic"}
-SHORT = {"no_delivery": "No delivery", "not_live": "Not live", "behind": "Pace", "viewability": "Viewability", "ctr": "CTR", "vcr": "Completion", "ivt": "IVT", "ahead": "Ahead"}
+SHORT = {"no_delivery": "No delivery", "not_live": "Not live", "creatives": "Creatives",
+         "overbooked": "Overbooked", "behind": "Pace", "viewability": "Viewability", "ctr": "CTR", "vcr": "Completion", "ivt": "IVT", "ahead": "Ahead"}
 
 
 def by_priority(found: list[dict]) -> list[tuple[str, list[dict]]]:
@@ -209,12 +301,12 @@ def _button(url: str) -> str:
             'text-decoration:none;white-space:nowrap">Open in GAM&nbsp;&rarr;</a></td></tr></table>')
 
 
-def render_text(found, checked, day, today, network) -> str:
+def render_text(found, checked, day, today, network, notes=()) -> str:
     out = [f"Direct campaigns — data through {day:%A %b} {day.day}",
            f"{len(found)} of {checked} Direct line items need a look."]
-    note = _stale_note(day, today)
-    if note:
-        out += ["", "! " + note]
+    for note in [_stale_note(day, today), *notes]:
+        if note:
+            out += ["", "! " + note]
     if found:
         out += ["", " · ".join(f"{t} {n}" for t, n in counts(found))]
     for sev, lines in by_priority(found):
@@ -232,7 +324,7 @@ def render_text(found, checked, day, today, network) -> str:
     return "\n".join(out).rstrip() + "\n"
 
 
-def render_html(found, checked, day, today, network) -> str:
+def render_html(found, checked, day, today, network, notes=()) -> str:
     e = html.escape
     n_crit = sum(any(i["severity"] == "critical" for i in f["issues"]) for f in found)
     t = f"font-family:{SANS};"
@@ -254,8 +346,9 @@ def render_html(found, checked, day, today, network) -> str:
              f'color:{C["text"]}">{e(head)}</td></tr>')
     p.append(f'<tr><td style="padding:0 0 18px;{t}font-size:13px;color:{C["text2"]}">{e(sub)}</td></tr>')
 
-    note = _stale_note(day, today)
-    if note:
+    for note in [_stale_note(day, today), *notes]:
+        if not note:
+            continue
         p.append(f'<tr><td style="padding:10px 12px;background:{C["warning_bg"]};{t}font-size:13px;'
                  f'color:{C["warning"]}">{e(note)}</td></tr><tr><td height="14"></td></tr>')
 
@@ -407,11 +500,24 @@ def main(argv=None) -> int:
         log.info("GAM data only reaches %s; a later run today will send", day)
         return 0
 
-    found, checked = collect(df, day, cfg)
+    gam, gam_note = None, None
+    if os.environ.get("GAM_SERVICE_ACCOUNT_JSON"):
+        window = int({**dl.DIGEST_DEFAULTS, **(cfg.get("direct_digest") or {})}["gam_window_days"])
+        ids = [str(r["line_item_id"]) for r in df.to_dict("records")
+               if (s := dl._d(r.get("start_date"))) and s <= day + timedelta(days=window)
+               and ((e := dl._d(r.get("end_date"))) is None or e > day)]
+        try:
+            gam = gam_checks(ids)
+            log.info("GAM checks: %d lines", len(gam))
+        except Exception as exc:  # noqa: BLE001 — the rest of the email still goes
+            log.warning("GAM checks failed: %s", exc)
+            gam_note = "Couldn't reach GAM this morning, so creatives and forecasts weren't checked."
+    found, checked = collect(df, day, cfg, gam)
     network = str(cfg.get("gam_network_id") or os.environ.get("GAM_NETWORK_ID") or GAM_NETWORK_ID)
     subj = subject(found, day)
-    text = render_text(found, checked, day, today, network)
-    body = render_html(found, checked, day, today, network)
+    notes = [gam_note] if gam_note else []
+    text = render_text(found, checked, day, today, network, notes)
+    body = render_html(found, checked, day, today, network, notes)
     print(subj, "\n", text, sep="")
     if a.html:
         a.html.write_text(body)

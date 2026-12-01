@@ -1585,6 +1585,9 @@ DIGEST_DEFAULTS = {
     # (docs/gam_facts.md), so these formats read ~0% and are never graded.
     "view_skip_formats": ["Interstitial", "Apple News"],
     "ivt_min_monitored": 1000,         # DV ads behind the latest SIVT share
+    "gam_window_days": 7,              # creatives / forecast: lines starting within this
+    "forecast_flag_pct": 95.0,         # GAM forecast finishes under this share of goal
+    "forecast_critical_pct": 80.0,
     "not_live_statuses": ["Needs creatives", "Inactive", "Draft", "Pending approval",
                           "Disapproved", "Paused", "Paused inventory released"],
 }
@@ -1593,7 +1596,9 @@ DIGEST_DEFAULTS = {
 DIGEST_KINDS = [
     ("no_delivery", "No delivery"),
     ("not_live", "Not set to deliver"),
+    ("creatives", "Missing creatives"),
     ("behind", "Behind pace / won't hit goal"),
+    ("overbooked", "Overbooked (GAM forecast)"),
     ("viewability", "Viewability"),
     ("ctr", "CTR"),
     ("vcr", "Video completion"),
@@ -1804,5 +1809,83 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
         add("ivt", "critical", f"Sophisticated invalid traffic {s:.1f}% (DV; over 3%)",
             value=f"{s:.1f}%", sub="SIVT", detail="Sophisticated invalid traffic (DV) · limit 3%")
 
+    if row.get("gam"):
+        extra = gam_line_issues(row["gam"], row, data_day, r)
+        if status == "Needs creatives":  # already said by the not-live row
+            extra = [i for i in extra if i["kind"] != "creatives"]
+        out += extra
+
     order = {k: i for i, (k, _) in enumerate(DIGEST_KINDS)}
     return sorted(out, key=lambda x: order[x["kind"]])
+
+
+def _size(w, h) -> str:
+    return f"{int(w)}x{int(h)}"
+
+
+def creative_gaps(placeholders: list[dict], licas: list[dict]) -> dict:
+    """Which of a line's expected sizes have no active creative.
+
+    ``placeholders``: [{w, h, size_type}] (GAM creativePlaceholders).
+    ``licas``: [{status, sizes: [(w, h)]}] — sizes are the LICA's override
+    sizes, else the creative's own size. Native and 1x1 (out-of-page /
+    interstitial) placeholders, and video lines, can't be matched by pixel
+    size, so for them any active creative counts.
+
+    Returns {"active": n, "inactive": n, "missing": ["728x90", …]}."""
+    active = [x for x in licas if str(x.get("status")) == "ACTIVE"]
+    have = {_size(w, h) for x in active for (w, h) in (x.get("sizes") or [])}
+    missing = []
+    for p in placeholders:
+        sz = _size(p["w"], p["h"])
+        loose = str(p.get("size_type") or "") in ("NATIVE", "IGNORED") or sz == "1x1"
+        if (loose and active) or sz in have:
+            continue
+        if sz not in missing:
+            missing.append(sz)
+    return {"active": len(active), "inactive": len(licas) - len(active), "missing": missing}
+
+
+def gam_line_issues(gam: dict, row: dict, data_day: date, rules: dict | None = None) -> list[dict]:
+    """Issues from a live GAM read of one line (direct_digest.gam_checks):
+    creatives and the delivery forecast. ``gam`` = {placeholders, licas,
+    video: bool, skip_inventory_check: bool, forecast: {predicted, delivered}
+    | None}. Only lines not yet over and starting within ``gam_window_days``."""
+    r = {**DIGEST_DEFAULTS, **(rules or {})}
+    out = []
+    start, end = _d(row.get("start_date")), _d(row.get("end_date"))
+    if start is None or (end is not None and end <= data_day) or start > data_day + timedelta(days=r["gam_window_days"]):
+        return out
+    soon = start <= data_day + timedelta(days=2)  # running, or starts today/tomorrow
+    when = "it is running" if start <= data_day else f"it starts {_day(start)}"
+
+    g = creative_gaps(gam.get("placeholders") or [], gam.get("licas") or [])
+    if g["active"] == 0:
+        extra = f" ({g['inactive']} inactive)" if g["inactive"] else ""
+        out.append({"kind": "creatives", "severity": "critical" if soon else "watch",
+                    "text": f"No active creatives{extra} and {when}",
+                    "value": "0", "sub": "creatives", "detail": f"No active creative{extra} — {when}"})
+    elif g["missing"] and not gam.get("video"):
+        sizes = ", ".join(g["missing"])
+        out.append({"kind": "creatives", "severity": "watch",
+                    "text": f"No active creative for {sizes}",
+                    "value": str(len(g["missing"])), "sub": "sizes empty",
+                    "detail": f"No active creative for {sizes}"})
+
+    f = gam.get("forecast") or {}
+    goal = _num(row.get("impressions_goal"))
+    sponsor = str(row.get("line_item_type") or "").upper() == "SPONSORSHIP"
+    pred, done = _num(f.get("predicted")), _num(f.get("delivered"))
+    if (f and not sponsor and not gam.get("skip_inventory_check") and not math.isnan(goal) and goal > 0
+            and not math.isnan(pred)):
+        done = 0.0 if math.isnan(done) else done
+        pct = (done + pred) / goal * 100
+        if pct < r["forecast_flag_pct"]:
+            out.append({"kind": "overbooked",
+                        "severity": "critical" if pct < r["forecast_critical_pct"] else "watch",
+                        "text": f"GAM forecasts {pct:.0f}% of goal (~{_int(goal - done - pred)} short) — "
+                                "overbooked or targeting too narrow",
+                        "value": f"{pct:.0f}%", "sub": "forecast",
+                        "detail": f"GAM forecast ~{_k(goal - done - pred)} short of goal · "
+                                  "overbooked or targeting too narrow"})
+    return out

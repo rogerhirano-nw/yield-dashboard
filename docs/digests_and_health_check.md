@@ -76,6 +76,8 @@ dashboard settings):
 |---|---|---|
 | No delivery | in flight, not paused/completed, goal not met, 0 impressions on the latest day(s) | Act today if 2+ days or never delivered; Watch for one day |
 | Not set to deliver | starting by tomorrow, or mid-flight, with GAM status Needs creatives / Inactive / Draft / Pending approval / Disapproved / Paused. A line paused mid-flight that served nothing for 7 days is treated as parked and left out | Act today (Paused: Watch) |
+| Missing creatives | live GAM read: no active creative on a line that is running or starts within 7 days (Act today if running or starting by tomorrow), or an expected size with no active creative (Watch). Video lines and native / 1x1 sizes only need some active creative. Not repeated when GAM status is already "Needs creatives" | see left |
+| Overbooked (GAM forecast) | live GAM delivery forecast (delivered + predicted) under 95% of goal, for lines running or starting within 7 days; sponsorships and skip-inventory-check lines excluded | Act today under 80% |
 | Behind pace / won't hit goal | pace band red (< 75% of target) or amber (< 90%), from day 2 of the flight; or ending within 7 days and projected under 95% of goal. Shows the daily delivery needed vs yesterday's | red: Act today, unless yesterday already beat the daily need ("catching up") |
 | Viewability | dropped 10+ pts yesterday vs the line's earlier lifetime (1k+ measurable), or lifetime under half the benchmark (10k+ measurable). Interstitial and Apple News lines are never graded: Active View reads ~0% for creatives outside the slot | Watch |
 | CTR / Video completion | yesterday's CTR halved (10k+ impressions), or completion down 10+ pts (1k+ starts). Lifetime below-benchmark is left to the dashboard | Watch |
@@ -87,7 +89,7 @@ The email lists each line once, under **Act today** (any critical issue) or **Wa
 
 **Schedule and one-a-day:** Logic App `la-sched-yield-direct-digest` at 07:15
 and 10:15 ET. A run claims the day in `direct_digest_log` (day PK) before
-sending, so at most one email per ET day. If `gam_campaigns` doesn't reach
+sending, so at most one email per ET day. The two GAM checks are read-only API calls made at send time (secret `GAM_SERVICE_ACCOUNT_JSON`); if GAM can't be reached the email still goes, with a note saying they were skipped. If `gam_campaigns` doesn't reach
 yesterday yet (`report_end`), the 07:15 run stays quiet and the 10:15 run sends
 with a warning that the data is old. Dry run: `python direct_digest.py
 --dry-run [--html out.html]` or `gh workflow run direct_digest.yml -f
