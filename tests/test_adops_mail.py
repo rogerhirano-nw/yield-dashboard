@@ -28,7 +28,8 @@ def test_send_posts_flow_payload(monkeypatch):
     assert seen["url"] == "https://flow.example/hook"
     assert b["to"] == ["adops@newsweek.com"] and b["cc"] == []
     assert b["subject"] == "Yield health — ✅"
-    assert "&lt;b&gt;x&lt;/b&gt;" in b["html"] and "line1\n" in b["html"]
+    assert "&lt;b&gt;x&lt;/b&gt;" in b["html"] and "line1<br>" in b["html"]
+    assert "white-space" not in b["html"]  # Outlook strips it; breaks must be <br>
     assert "attachments" not in b
 
 
@@ -44,3 +45,10 @@ def test_send_raises_on_http_error(monkeypatch):
         assert "HTTP 400" in str(e)
     else:
         raise AssertionError("expected RuntimeError")
+
+
+def test_text_to_html_keeps_lines_and_indents():
+    h = adops_mail.text_to_html("Title\n\n  PASS  dv_ivt  ok\na b")
+    assert h.count("<br>") == 3
+    assert "&nbsp;&nbsp;PASS&nbsp;&nbsp;dv_ivt&nbsp;&nbsp;ok" in h
+    assert "a b" in h  # single spaces stay breakable

@@ -4,6 +4,10 @@ Chronological record of shipped work. Durable "how it works" detail lives in
 `CLAUDE.md` (the feature/design sections); this file is the "what changed when,
 and why" index, keyed by PR. Newest first.
 
+## 2026-12-01 — Alert mail keeps its line breaks
+
+The health check, sweep alerts and TAG IVT reminder (everything sent through `adops_mail.py`) arrived in Outlook as one run-on paragraph: the flow's HTML relied on a `white-space:pre-wrap` style that Outlook drops. `text_to_html` now emits a `<br>` per line and keeps indents and column gaps as `&nbsp;`. Test: `tests/test_adops_mail.py`.
+
 ## 2026-09-21 — `.DS_Store` untracked: `git pull --rebase` unblocked (#378)
 
 `.DS_Store` was committed to the repo despite `.gitignore` line 12 listing it —
