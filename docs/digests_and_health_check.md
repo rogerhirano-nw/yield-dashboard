@@ -109,6 +109,11 @@ Change any of them per key in the dashboard settings JSON under
   Traffic Avoidance", values 0/1; Roger, 2026-12-01). Then it's a GAM fix: the
   row moves to *Fix in GAM today*, Act today. "On" means every top-level OR
   branch of the line's custom targeting carries `ids IS_NOT 1` (or `ids IS 0`).
+  Not checked on Apple News or newsletter lines — DV's pre-bid keys don't
+  work there (`dv_targeting_skip_formats`; newsletters are matched by
+  "newsletter" in the line-item or order name, `dv_targeting_skip_name_words`).
+  Newsletter lines aren't graded on viewability either (Active View can't
+  measure an email).
 - **Low viewability checks `vlp`** (GAM key `vlp`, "DV Viewability Level
   Prediction", values 0–10; Roger, 2026-12-01): no `vlp IS …` on every branch →
   the row moves to *Fix in GAM today* (Watch) saying to add it; with it, the row
