@@ -4,6 +4,14 @@ Chronological record of shipped work. Durable "how it works" detail lives in
 `CLAUDE.md` (the feature/design sections); this file is the "what changed when,
 and why" index, keyed by PR. Newest first.
 
+## 2026-12-01 — Direct check names who changed a line in GAM
+
+The "Changed in GAM" note on a row now says who made the change and when,
+from GAM's change log (Ad Manager REST API v1 `changeEvents`, beta; the SOAP
+API has no user attribution). It needs a closed time range in the filter.
+`adops_mail.send` retries the flow twice on a 5xx before callers fall back to
+agentmail (a 502 sent one digest from newsweek@agentmail.to).
+
 ## 2026-12-01 — Direct check: by action, with memory and GAM change tracking
 
 The first real runs flagged 51 of 73 lines; most of it noise. The email

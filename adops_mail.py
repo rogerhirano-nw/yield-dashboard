@@ -16,6 +16,7 @@ import html
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 
@@ -46,15 +47,23 @@ def send(to: list[str], subject: str, text: str, timeout: int = 30,
     url = os.environ["MAIL_WEBHOOK_URL"].strip()
     body = json.dumps({"to": list(to), "cc": [], "subject": subject,
                        "html": html_body if html_body is not None else text_to_html(text)}).encode()
-    req = urllib.request.Request(url, data=body, method="POST",
-                                 headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            if r.status >= 300:
-                raise RuntimeError(f"AdOps mail flow returned HTTP {r.status}")
-    except urllib.error.HTTPError as e:
+    # A 5xx from the flow is usually a blip (a 502 on 2026-12-01 sent one
+    # digest through the agentmail fallback minutes after a clean send), so
+    # retry twice before the caller falls back. 4xx is not retried.
+    for attempt in range(3):
+        req = urllib.request.Request(url, data=body, method="POST",
+                                     headers={"Content-Type": "application/json"})
         try:
-            detail = e.read().decode(errors="replace")[:300]
-        except Exception:  # noqa: BLE001 — no body to read
-            detail = ""
-        raise RuntimeError(f"AdOps mail flow HTTP {e.code}: {detail}") from e
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                if r.status >= 300:
+                    raise RuntimeError(f"AdOps mail flow returned HTTP {r.status}")
+            return
+        except urllib.error.HTTPError as e:
+            try:
+                detail = e.read().decode(errors="replace")[:300]
+            except Exception:  # noqa: BLE001 — no body to read
+                detail = ""
+            if e.code >= 500 and attempt < 2:
+                time.sleep(5 * (attempt + 1))
+                continue
+            raise RuntimeError(f"AdOps mail flow HTTP {e.code}: {detail}") from e

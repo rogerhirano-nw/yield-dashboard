@@ -232,7 +232,8 @@ def test_subject_and_rendering():
             line(line_item_id="2", display_name="Cartier — Holiday", pacing_pct=60.0, pace_band="red",
                  impressions_1d=1_000, impressions_2d=1_000, impressions_3d=1_000, cpm_rate=0.0)]
     hist = {DAY - timedelta(days=1): {("2", "behind"), ("3", "no_delivery")}}
-    dg = dl.digest_rows(found_for(*rows), hist, live_ids={"1", "2", "3"}, changes={"2": ["end 2026-12-15 → 2026-12-31"]})
+    dg = dl.digest_rows(found_for(*rows), hist, live_ids={"1", "2", "3"},
+                        changes={"2": [dl.describe_change(["end 2026-12-15 → 2026-12-31"], None)]})
     dg["fixed_changes"] = {"3": ["status PAUSED → DELIVERING"]}
     assert dd.subject(dg, DAY) == "Direct check — 1 to fix in GAM, 1 new, 1 still open (Mon Nov 30)"
     lookup = {"3": line(line_item_id="3", display_name="Bayer — Prostate")}
@@ -275,3 +276,15 @@ def test_end_to_end_on_production_shaped_db(fixture_db):
     assert snaps == {"1": {"status": "PAUSED"}} and (not found or hist)
     dg = dl.digest_rows(found, hist)
     assert dd.render_html(dg, checked, day, date.today(), "", cfg, {}).isascii()
+
+
+def test_describe_change_names_who_and_when():
+    from zoneinfo import ZoneInfo
+    ev = [{"when": "2026-11-30T21:12:00Z", "who": "Jen K", "op": "UPDATE"},
+          {"when": "2026-11-30T15:00:00Z", "who": "Ivy Lee", "op": "UPDATE"}]
+    txt = dl.describe_change(["end 2026-12-15 → 2026-12-31"], ev, ZoneInfo("America/New_York"))
+    assert txt == "Changed in GAM by Ivy Lee, Jen K (Mon 4:12 PM), 2 edits: end 2026-12-15 → 2026-12-31"
+    assert dl.describe_change([], ev[:1], ZoneInfo("America/New_York")) == \
+        "Changed in GAM by Jen K (Mon 4:12 PM): settings this email doesn't track"
+    assert dl.describe_change(["goal 1M → 2M"], None) == "Changed in GAM since last run: goal 1M → 2M"
+    assert dl.describe_change([], None) is None

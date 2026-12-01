@@ -2090,3 +2090,35 @@ def snapshot_changes(prev: dict | None, cur: dict | None) -> list[str]:
     if not out and prev.get("modified") != cur.get("modified") and cur.get("modified"):
         out.append("edited (no change to the fields this email tracks)")
     return out
+
+
+def describe_change(diffs: list[str], events: list[dict] | None, tz=None) -> str | None:
+    """One sentence for a row's "changed in GAM" note.
+
+    ``diffs``: snapshot_changes output (what changed). ``events``: GAM change
+    log entries for the line since the last run, [{when: ISO-8601, who: name
+    | None, op}] (who changed it; the log has no field-level detail). Either
+    may be empty. None when there's nothing to say."""
+    events = [e for e in (events or []) if e.get("when")]
+    who, last = [], None
+    for e in sorted(events, key=lambda e: e["when"]):
+        if e.get("who") and e["who"] not in who:
+            who.append(e["who"])
+        last = e["when"]
+    if not diffs and not events:
+        return None
+    head = "Changed in GAM"
+    if who:
+        head += " by " + ", ".join(who)
+    if last:
+        t = pd.Timestamp(last)
+        if tz is not None:
+            t = t.tz_convert(tz) if t.tzinfo else t.tz_localize("UTC").tz_convert(tz)
+        hour = t.hour % 12 or 12
+        head += f" ({t:%a} {hour}:{t:%M} {'AM' if t.hour < 12 else 'PM'})"
+    if not who and not last:
+        head += " since last run"
+    if len(events) > 1:
+        head += f", {len(events)} edits"
+    body = "; ".join(diffs) if diffs else "settings this email doesn't track"
+    return f"{head}: {body}"
