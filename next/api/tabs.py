@@ -356,6 +356,11 @@ OS_HELP = {
     "detected_count": "Publishers where OpenSincera detected this Prebid module in the last 90 days (d = days).",
     "adsystem_id": "OpenSincera's ID (identifier) for the ad system behind this module.",
     "id": "OpenSincera's ID (identifier) for this record.",
+    "uid_module": "UID = user ID: a Prebid user-ID module (e.g. id5, uid2, sharedId) that adds an identifier "
+                  "to bid requests so buyers can recognise the user without third-party cookies.",
+    "uid_pubs": "Publishers where OpenSincera detected this user-ID module in the last 90 days.",
+    "uid_count": "Number of Prebid user-ID (UID) modules OpenSincera found on the site.",
+    "uid_list": "The user-ID (UID) modules OpenSincera found on the site's Prebid setup.",
 }
 
 
@@ -367,7 +372,7 @@ def opensincera(q: Q, cfg):
         return {"empty": "No OpenSincera data yet."}
     sub = q.get("sub", "pubs")
     out = {"updated": _pulled(eco, pubs, sysd, mod), "subtabs": [["pubs", "Publishers"], ["eco", "Ecosystem"],
-                                                                ["sys", "Ad systems"], ["mod", "Prebid modules"]], "sub": sub,
+                                                                ["ids", "User IDs"], ["sys", "Ad systems"], ["mod", "Prebid modules"]], "sub": sub,
            "metrics": [], "alerts": [], "charts": [], "tables": [], "filters": []}
     if sub == "eco" and not eco.empty:
         last = eco.sort_values("_pulled_at").iloc[-1]
@@ -436,6 +441,8 @@ def opensincera(q: Q, cfg):
             if col in v and v[col].notna().any():
                 s = v.dropna(subset=[col]).set_index("domain")[col].astype(float).sort_values()
                 out["charts"].append(_hbar(s, title, fmt="num1", highlight=nwd, help=OS_HELP.get(col)))
+    elif sub == "ids":
+        _user_ids(out, mod, pubs)
     elif sub == "sys" and not sysd.empty:
         v = sysd
         if q.get("q"):
@@ -462,6 +469,55 @@ def opensincera(q: Q, cfg):
             out["charts"].append(_hbar(v.head(20).set_index("module_name")["detected_count"].astype(float).sort_values(),
                                        "Top 20 detected modules", fmt="int"))
     return out
+
+
+def _user_ids(out, mod, pubs):
+    """OpenSincera › User IDs: the most used Prebid user-ID (UID) modules across
+    the ecosystem, and which ones Newsweek and the peer sites run."""
+    out["note"] = ("UID = user ID. Prebid user-ID modules add an identifier to bid requests so buyers can "
+                   "recognise the user without third-party cookies. Detections = publishers where "
+                   "OpenSincera saw the module in the last 90 days.")
+    if not mod.empty and "module_name" in mod:
+        u = mod[[dl.is_user_id_module(n, c) for n, c in zip(mod["module_name"], mod.get("module_category", [None] * len(mod)))]].copy()
+        if len(u):
+            u["uid_module"] = u["module_name"].map(dl.uid_label)
+            u["uid_pubs"] = pd.to_numeric(u.get("detected_count"), errors="coerce")
+            u = u.sort_values("uid_pubs", ascending=False)
+            top = u.dropna(subset=["uid_pubs"])
+            if len(top):
+                out["metrics"].append({"label": "Most used UID", "value": str(top.iloc[0]["uid_module"]), "fmt": "text",
+                                       "sub": f"{int(top.iloc[0]['uid_pubs']):,} publishers", "help": OS_HELP["uid_module"]})
+                out["charts"].append(_hbar(top.head(20).set_index("uid_module")["uid_pubs"].astype(float).sort_values(),
+                                           "Most used user-ID (UID) modules, ecosystem-wide", fmt="int",
+                                           help=OS_HELP["uid_pubs"]))
+            out["tables"].append(_table(u, [("uid_module", "UID module", ""), ("module_name", "Prebid module", ""),
+                                            ("uid_pubs", "Publishers (90d)", "int")],
+                                        title="All user-ID modules", help=OS_HELP))
+    if not pubs.empty and "tech_stack" in pubs:
+        v = pubs.copy()
+        mods = [dl.user_id_modules(t) for t in v["tech_stack"]]
+        v["uid_count"] = [len(m) for m in mods]
+        v["uid_list"] = [", ".join(dl.uid_label(x) for x in m) for m in mods]
+        nwm = v["domain"].astype(str).str.contains("newsweek", case=False, na=False)
+        if any(mods):
+            if nwm.any():
+                nw = v[nwm].iloc[0]
+                med = v.loc[~nwm, "uid_count"].median()
+                out["metrics"].append({"label": "Newsweek UIDs", "value": f"{int(nw['uid_count'])}", "fmt": "text",
+                                       "sub": f"peer median {med:.0f}" if pd.notna(med) else None,
+                                       "help": OS_HELP["uid_count"]})
+            v["_nw"] = nwm
+            v = v.sort_values(["_nw", "uid_count"], ascending=[False, False])
+            out["tables"].insert(0, _table(v, [("name", "Publisher", ""), ("domain", "Domain", ""),
+                                               ("uid_count", "UIDs", "int"), ("uid_list", "UID modules", "")],
+                                           title="User IDs by publisher (Newsweek first)", help=OS_HELP))
+        else:
+            out["tables"].insert(0, {"title": "User IDs by publisher", "columns": [], "rows": [], "total": 0,
+                                     "note": "OpenSincera's publisher profiles don't list user-ID modules for our peer "
+                                             "sites yet, so only the ecosystem-wide ranking is shown."})
+    if not out["charts"] and not out["tables"]:
+        out["tables"].append({"title": "", "columns": [], "rows": [], "total": 0,
+                              "note": "No user-ID module data from OpenSincera yet."})
 
 
 # ── Magnite: one tab, three views of the same source ─────────────────────
