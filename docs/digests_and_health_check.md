@@ -8,7 +8,7 @@
 |---|---|---|---|---|
 | ~~Betting CPA (Spinfinite, IO1109)~~ **RETIRED** | `betting_daily_update.py` | `.github/workflows/betting_daily_digest.yml` | `BETTING_DIGEST_TO` (var) / `BETTING_DIGEST_CC` (var, optional) | `Newsweek Betting CPA digest — <yesterday>` |
 | ~~Weekly deal health (zero-bid PMP/PG deals)~~ **RETIRED** | `python -m deal_health` | ~~`.github/workflows/weekly_report.yml`~~ (deleted) | was hard-coded in the workflow (am@, adops@, revops@ + 3 sellers) | `Weekly Deal Health — <date>` |
-| Direct campaign digest | `direct_digest.py` | `.github/workflows/direct_digest.yml` | `DIRECT_DIGEST_TO` (var; code default roger.hirano@newsweek.com) | `Direct campaigns — N lines to look at, M to act on today (<day>)` / `— ✅ nothing to flag` |
+| Direct campaign check | `direct_digest.py` | `.github/workflows/direct_digest.yml` | `DIRECT_DIGEST_TO` (var; code default roger.hirano@newsweek.com) | `Direct check — N to fix in GAM, N new, N still open (<day>)` / `— ✅ nothing to flag` |
 | Data health check | `health_check.py` | `.github/workflows/health_check.yml` | `HEALTH_DIGEST_TO` (var, **adops@newsweek.com** since 2026-11-27; code default roger.hirano@newsweek.com) | `Yield health — ✅ all data up to date (<day>)` / `❌ N problems need a look (<day>)` |
 
 The health check runs after the sweep and verifies prod data invariants: DV
@@ -61,37 +61,87 @@ the day and the verdict still goes out — late, which is the tell. The
 script exits non-zero on any failing check, so the Actions run goes red
 and GitHub's failure email fires as a second signal.
 
-## Direct campaign digest
+## Direct campaign check (daily email)
 
-`direct_digest.py` mails one list a day of the Direct line items (orders
-matching `included_order_patterns`, i.e. `Newsweek_Direct%`) that need a look.
-It loads `gam_campaigns`, `dv_attention`, `dv_ivt` and `dashboard_settings`
-and runs `next/api/campaigns._build` on them, so every line carries exactly the
-pace / viewability / CTR / VCR / SIVT bands the dashboard shows. What counts as
-an issue is `dashboard_logic.direct_line_issues` (thresholds in
-`DIGEST_DEFAULTS`, overridable per key through a `direct_digest` entry in the
-dashboard settings):
+`direct_digest.py` mails adops@ one list a weekday (Logic App
+`la-sched-yield-direct-digest`, 07:15 ET with a 10:15 retry; Monday covers the
+weekend) of the Direct line items that need action. Lines are graded by the
+Campaigns view's own prepared frame (`next/api/campaigns._build`) plus a
+read-only GAM read at send time (creatives, delivery forecast, delivery setting,
+the settings snapshot). Rules: `dashboard_logic.direct_line_issues`,
+`gam_line_issues`, `digest_rows`; tests: `tests/test_direct_digest.py`.
 
-| Section | Flagged when | Severity |
+### Sections — by what ops has to do
+
+| Section | What lands there | Act today when |
 |---|---|---|
-| No delivery | in flight, not paused/completed, goal not met, 0 impressions on the latest day(s) | Act today if 2+ days or never delivered; Watch for one day |
-| Not set to deliver | in flight or starting by tomorrow, GAM status Needs creatives / Inactive / Draft / Pending approval / Disapproved / Paused | Act today (Paused: Watch) |
-| Behind pace / won't hit goal | pace band red (< 75% of target) or amber (< 90%), from day 2 of the flight; or ending within 7 days and projected under goal at yesterday's rate. Shows the daily delivery needed vs yesterday's | red: Act today |
-| Ended under goal | ended on the data day under 98% of goal | Act today |
-| Viewability / CTR / Video completion | yesterday dropped sharply against the line's earlier lifetime (10pp; CTR halved; with minimum volume), else the lifetime value is in the red band | Watch |
-| Invalid traffic | DV SIVT ≥ 3% | Act today |
-| Ahead of pace | pacing over 125% | Watch |
+| **Fix in GAM today** | running line with no delivery; running or starting-by-tomorrow line whose GAM status can't serve (Paused, Needs creatives, …) or with no active creative / an expected size without one; delivery set to "As fast as possible" | no delivery 2+ days or never; not live or no creatives and starting by tomorrow; ASAP always |
+| **Won't deliver as planned** | pace under 90% of target; GAM forecast under goal; (setting unreadable) on course to reach goal more than 3 days early | pace under 75% and the last 3 days' average doesn't cover the daily need; forecast under 80% and running or starting today |
+| **Quality drops** | viewability or completion down 10+ pts yesterday, CTR halved, lifetime viewability under half its benchmark, DV SIVT ≥ 3% | SIVT ≥ 10% |
+| **Starting in the next 7 days** | the same GAM checks (creatives, forecast, ASAP) on lines that start after tomorrow | never (there's still time) |
 
-Sponsorships and lines without an impression goal are never graded on pace.
-The email lists each line once, under **Act today** (any critical issue) or **Watch**, with an **Open in GAM** button to the line item (network id from secret `GAM_NETWORK_ID`, else the dashboard setting, else 22541732127 — the same link as the dashboard drawer). Within a group, lines sort by their worst issue, then by undelivered dollars.
+A line with several problems in one section is one row with every problem
+listed; the headline number is its first problem's.
 
-**Schedule and one-a-day:** Logic App `la-sched-yield-direct-digest` at 07:15
-and 10:15 ET. A run claims the day in `direct_digest_log` (day PK) before
-sending, so at most one email per ET day. If `gam_campaigns` doesn't reach
-yesterday yet (`report_end`), the 07:15 run stays quiet and the 10:15 run sends
-with a warning that the data is old. Dry run: `python direct_digest.py
---dry-run [--html out.html]` or `gh workflow run direct_digest.yml -f
-dry_run=true`; `-f to=<addr>` sends one run to someone else.
+### Why the numbers are what they are (`DIGEST_DEFAULTS`)
+
+Change any of them per key in the dashboard settings JSON under
+`direct_digest` — no code change. Know what you trade:
+
+- **Forecast 90% (95% in the last 10 days), two runs in a row.** GAM's
+  forecast swings 10–20 pts day to day early in a flight and on contended
+  inventory; at 95% the section filled with lines that ended up fine. In the
+  last 10 days a shortfall is a makegood, so the bar rises. A one-day dip
+  never shows (`confirm`).
+- **Pace: 3-day average, not yesterday.** One big or empty day flips
+  "catching up" back and forth.
+- **Runs out early: > 3 days before the end, only when GAM isn't pacing.**
+  GAM slows Evenly and Frontloaded lines down near the end itself, so
+  straight-line arithmetic on them is noise (the first real run flagged a
+  Frontloaded line "19 days early"). It applies when the delivery setting
+  couldn't be read; ASAP lines get their own check.
+- **ASAP:** a Direct line set to "As fast as possible" spends its goal and
+  stops. If an IO really asks for it, put "ASAP" in the line's GAM notes and
+  the check skips it.
+- **SIVT: Watch from 3%, Act today from 10%; 1,000+ DV-monitored ads.** It's a
+  DoubleVerify/seller conversation, not a GAM fix; tiny samples read 60–100%.
+- **Viewability:** Interstitial and Apple News lines are never graded (Active
+  View reads ~0% for creatives outside the slot). Lifetime below-benchmark is
+  left to the dashboard unless it's under half the benchmark.
+- **Lines that ended on the data day are never listed** — the email lands the
+  next morning, there's nothing left to do in GAM.
+- **Escalation after 5 runs:** a Watch item still open five runs in a row is
+  promoted to Act today. A row only leaves when the problem is gone.
+
+### Memory: new, still open, fixed, and what changed in GAM
+
+Each sent run stores what it flagged (`direct_digest_issues`: run_day,
+line_item_id, kind, severity — every candidate, including a one-day forecast
+dip) and a snapshot of each line's GAM setup (`direct_digest_snapshots`:
+status, start/end, goal, priority, delivery setting, active creatives and
+sizes, a targeting fingerprint, last-modified). The next run uses them to:
+
+- tag each row **New** or **Day N** (runs in a row, weekends skipped);
+- list **Fixed since last run** — lines flagged last time, still running, and
+  clean now — with what changed in GAM;
+- show **Changed in GAM since last run** on every row, helpful or not
+  ("end 2026-12-15 → 2026-12-31", "targeting changed"). The change is
+  reported and the row stays until the problem is actually gone.
+
+GAM's line-item data says *when* a line changed, not *who* changed it.
+
+Owner per row: the account manager from the dashboard's seller → AM mapping
+(`ae_names` / `account_managers`, the Campaigns Manager filter); sellers with
+no AM show "AM unassigned". Rows rank Act today first, then dollars at risk
+(shortfall × CPM), paid before no-charge.
+
+**One a day / data late:** a run claims the day in `direct_digest_log` before
+sending. If `gam_campaigns` doesn't reach yesterday (`report_end`), the 07:15
+run waits and the 10:15 run sends with a warning. If GAM can't be reached, the
+email still goes, saying the GAM checks were skipped. Dry run:
+`python direct_digest.py --dry-run [--html out.html]` or
+`gh workflow run direct_digest.yml -f dry_run=true`; `-f to=<addr>` sends one
+run to someone else without using up the day's email.
 
 **Betting CPA digest is retired.** The IO1109 Spinfinite campaign was
 paused mid-flight and no longer runs (per Roger, 2026-06-10); the digest

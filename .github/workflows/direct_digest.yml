@@ -1,14 +1,14 @@
 name: Direct campaign digest
 
-# One email a day to adops@ listing the Direct line items that need a look:
-# no delivery, not set to deliver, behind pace / won't hit goal, ended under
-# goal, viewability / CTR / VCR below benchmark or dropping, high IVT, ahead
-# of pace. See direct_digest.py and docs/digests_and_health_check.md.
+# One email a weekday to adops@: the Direct line items that need action, in
+# four sections (Fix in GAM today / Won't deliver as planned / Quality drops /
+# Starting in the next 7 days), with day-to-day memory (new / still open /
+# fixed, what changed in GAM) in direct_digest_issues + _snapshots.
+# See direct_digest.py and docs/digests_and_health_check.md.
 #
-# Trigger of record: Azure Logic App la-sched-yield-direct-digest at 07:15
-# and 10:15 ET (docs/azure_scheduler.md). The first run with yesterday's GAM
-# data sends; later runs that day are quiet (direct_digest_log). The 10:15 run
-# sends even if the data is late, and says so.
+# Trigger of record: Azure Logic App la-sched-yield-direct-digest, weekdays at
+# 07:15 and 10:15 ET (docs/azure_scheduler.md). The first run with yesterday's
+# GAM data sends; later runs that day are quiet (direct_digest_log).
 #
 # Manual:  gh workflow run direct_digest.yml -f dry_run=true
 
@@ -41,7 +41,7 @@ permissions:
 jobs:
   digest:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
 
@@ -65,4 +65,5 @@ jobs:
           AGENTMAIL_API_KEY:  ${{ secrets.AGENTMAIL_API_KEY }}
           AGENTMAIL_INBOX_ID: ${{ secrets.AGENTMAIL_INBOX_ID }}
           GAM_NETWORK_ID:     ${{ secrets.GAM_NETWORK_ID }}
+          GAM_SERVICE_ACCOUNT_JSON: ${{ secrets.GAM_SERVICE_ACCOUNT_JSON }}  # read-only: creatives + forecasts
           DIRECT_DIGEST_TO:   ${{ inputs.to || vars.DIRECT_DIGEST_TO }}

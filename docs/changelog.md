@@ -4,12 +4,28 @@ Chronological record of shipped work. Durable "how it works" detail lives in
 `CLAUDE.md` (the feature/design sections); this file is the "what changed when,
 and why" index, keyed by PR. Newest first.
 
+## 2026-12-01 — Direct check: by action, with memory and GAM change tracking
+
+The first real runs flagged 51 of 73 lines; most of it noise. The email
+(`direct_digest.py`, PR #489) is now organised by what ops has to do — Fix in
+GAM today / Won't deliver as planned / Quality drops / Starting in the next 7
+days — one row per line per section. It remembers each run
+(`direct_digest_issues`, `direct_digest_snapshots`): rows say New or Day N, a
+Watch item open 5 runs is escalated, fixed lines are listed with the GAM change
+that fixed them, and every GAM change to a flagged line is reported. New
+checks read live from GAM: missing creatives, delivery forecast (90%, 95% in
+the last 10 days, two runs in a row), delivery set to ASAP, running out more
+than 3 days early. Pace uses a 3-day average. Lines that ended, interstitial
+viewability, lifetime CTR/VCR and small-sample SIVT are no longer flagged.
+Account manager per row; ranked by dollars at risk; weekdays only; same look
+as the sellers' daily report.
+
 ## 2026-12-01 — Daily Direct campaign digest to adops@
 
 New `direct_digest.py` / `direct_digest.yml`: one email a day (07:15 ET, retry
 10:15 ET) listing the Direct line items that need a look — no delivery, not set
-to deliver (paused / needs creatives), behind pace or set to miss goal, ended
-under goal, viewability / CTR / VCR below benchmark or dropping sharply
+to deliver (paused / needs creatives), behind pace or set to miss goal,
+viewability / CTR / VCR below benchmark or dropping sharply
 yesterday, SIVT over 3%, pacing over 125%. Lines are graded by the Campaigns
 view's own prepared frame (`next/api/campaigns._build`), the rules live in
 `dashboard_logic.direct_line_issues` (tests: `tests/test_direct_digest.py`).

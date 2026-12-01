@@ -32,103 +32,196 @@ def kinds(r, **kw):
     return [i["kind"] for i in dl.direct_line_issues(r, DAY, kw or None)]
 
 
+def by_kind(r, **kw):
+    return {i["kind"]: i for i in dl.direct_line_issues(r, DAY, kw or None)}
+
+
 def test_healthy_line_has_no_issues():
     assert dl.direct_line_issues(line(), DAY) == []
 
 
-def test_zero_run_counts_back_from_yesterday_within_flight():
+def test_zero_run_and_recent_rate():
     r = line(impressions_1d=0, impressions_2d=0, impressions_3d=None, impressions_4d=500)
     assert dl.zero_delivery_run(r, DAY) == 3
     assert dl.zero_delivery_run(r, DAY, start=DAY - timedelta(days=1)) == 2
+    assert dl.recent_daily_rate(line(impressions_1d=3_000, impressions_2d=6_000, impressions_3d=9_000), DAY) == 6_000
+    assert dl.recent_daily_rate(line(), DAY, start=DAY) == 10_000  # first day: just that day
 
 
-def test_no_delivery_one_day_is_watch_two_days_critical():
-    one = dl.direct_line_issues(line(impressions_1d=0), DAY)
-    assert one[0]["kind"] == "no_delivery" and one[0]["severity"] == "watch"
-    assert "yesterday" in one[0]["text"]
-    two = dl.direct_line_issues(line(impressions_1d=0, impressions_2d=0), DAY)
-    assert two[0]["severity"] == "critical" and "2 days" in two[0]["text"]
+# ── Fix in GAM today ────────────────────────────────────────────────────
+def test_no_delivery_severity_and_section():
+    one = by_kind(line(impressions_1d=0))["no_delivery"]
+    assert one["severity"] == "watch" and one["section"] == "fix"
+    assert by_kind(line(impressions_1d=0, impressions_2d=0))["no_delivery"]["severity"] == "critical"
+    never = line(start_date=DAY - timedelta(days=2), lifetime_impressions_delivered=0,
+                 **{f"impressions_{n}d": 0 for n in range(1, 8)})
+    assert "since it started" in by_kind(never)["no_delivery"]["text"]
+    assert "no_delivery" not in by_kind(line(impressions_1d=0, lifetime_impressions_delivered=300_000))
 
 
-def test_never_delivered_since_start():
-    r = line(start_date=DAY - timedelta(days=2), lifetime_impressions_delivered=0,
-             **{f"impressions_{n}d": 0 for n in range(1, 8)})
-    i = dl.direct_line_issues(r, DAY)[0]
-    assert i["kind"] == "no_delivery" and i["severity"] == "critical" and "since it started" in i["text"]
+def test_not_live_rules():
+    assert by_kind(line(status="Needs creatives"))["not_live"]["severity"] == "critical"
+    # paused mid-flight = watch; paused and starting tomorrow = act today
+    assert by_kind(line(status="Paused"))["not_live"]["severity"] == "watch"
+    start_tmrw = line(status="Paused", start_date=DAY + timedelta(days=1), lifetime_impressions_delivered=0)
+    assert by_kind(start_tmrw)["not_live"]["severity"] == "critical"
+    # paused all week = parked on purpose
+    assert by_kind(line(status="Paused", **{f"impressions_{n}d": 0 for n in range(1, 8)})) == {}
 
 
-def test_no_delivery_skips_goal_met_completed_and_future_lines():
-    assert "no_delivery" not in kinds(line(impressions_1d=0, lifetime_impressions_delivered=300_000))
-    assert "no_delivery" not in kinds(line(impressions_1d=0, status="Completed"))
-    assert "no_delivery" not in kinds(line(impressions_1d=0, start_date=DAY + timedelta(days=1)))
+def test_lines_that_ended_on_the_data_day_are_never_listed():
+    ended = line(end_date=DAY, pacing_pct=50.0, pace_band="red", impressions_1d=0,
+                 viewable_imps_1d=2_000, view_prior=70.0, sivt=9.0, sivt_band="red")
+    assert dl.direct_line_issues(ended, DAY) == []
 
 
-def test_not_live_in_flight_and_starting_soon():
-    assert kinds(line(status="Needs creatives")) == ["not_live"]
-    i = dl.direct_line_issues(line(status="Needs creatives", start_date=DAY + timedelta(days=2),
-                                   lifetime_impressions_delivered=0), DAY)
-    assert i[0]["kind"] == "not_live" and "starts" in i[0]["text"]
-    assert dl.direct_line_issues(line(status="Paused"), DAY)[0]["severity"] == "watch"
-    # starting next week is not today's problem
-    assert kinds(line(status="Needs creatives", start_date=DAY + timedelta(days=7))) == []
-
-
-def test_behind_pace_bands_and_daily_need():
-    red = dl.direct_line_issues(line(pacing_pct=60.0, pace_band="red"), DAY)[0]
-    assert red["kind"] == "behind" and red["severity"] == "critical"
-    assert "needs ~9,500/day" in red["text"] and "did 10,000 yesterday" in red["text"]
-    assert dl.direct_line_issues(line(pacing_pct=85.0, pace_band="amber"), DAY)[0]["severity"] == "watch"
+# ── Won't deliver as planned ────────────────────────────────────────────
+def test_pace_uses_the_three_day_average():
+    slow = by_kind(line(pacing_pct=60.0, pace_band="red", impressions_1d=4_000, impressions_2d=5_000,
+                        impressions_3d=6_000, cpm_rate=20.0))["behind"]
+    assert slow["severity"] == "critical" and slow["section"] == "goal"
+    assert "needs 9.5k/day, averaging 5.0k" in slow["detail"]
+    assert slow["usd"] == pytest.approx((190_000 - 5_000 * 20) * 20 / 1000)
+    # one big day doesn't count as catching up; three good days do
+    spike = line(pacing_pct=60.0, pace_band="red", impressions_1d=30_000, impressions_2d=0, impressions_3d=0)
+    assert by_kind(spike)["behind"]["severity"] == "watch"  # 10k avg ≥ 9.5k need
+    blip = line(pacing_pct=60.0, pace_band="red", impressions_1d=12_000, impressions_2d=2_000, impressions_3d=2_000)
+    assert by_kind(blip)["behind"]["severity"] == "critical"
 
 
 def test_pace_ignores_sponsorship_no_goal_and_first_day():
-    assert kinds(line(pacing_pct=50.0, pace_band="red", line_item_type="SPONSORSHIP")) == []
-    assert kinds(line(pacing_pct=50.0, pace_band="red", impressions_goal=None)) == []
-    assert kinds(line(pacing_pct=50.0, pace_band="red", start_date=DAY)) == []
+    assert by_kind(line(pacing_pct=50.0, pace_band="red", line_item_type="SPONSORSHIP")) == {}
+    assert by_kind(line(pacing_pct=50.0, pace_band="red", impressions_goal=None)) == {}
+    assert by_kind(line(pacing_pct=50.0, pace_band="red", start_date=DAY)) == {}
 
 
-def test_landing_risk_when_ending_soon():
-    r = line(end_date=DAY + timedelta(days=3), lifetime_impressions_delivered=250_000,
-             impressions_1d=5_000)
-    i = dl.direct_line_issues(r, DAY)
-    assert i[0]["kind"] == "behind" and "lands at 88%" in i[0]["text"]
+def test_runs_out_early_by_arithmetic_not_by_pace_pct():
+    # 200k left at 25k/day = 8 days, flight has 20 left -> reaches goal 12 days early
+    fast = line(lifetime_impressions_delivered=100_000, pacing_pct=140.0, pace_band="over",
+                **{f"impressions_{n}d": 25_000 for n in range(1, 8)})
+    i = by_kind(fast)["runout"]
+    assert i["section"] == "goal" and i["value"] == "Dec 8" and "12 days before" in i["text"]
+    # GAM paces Evenly / Frontloaded lines itself: never "runs out early"
+    for rate in ("FRONTLOADED", "EVENLY"):
+        assert "runout" not in by_kind(dict(fast, gam={"delivery_rate": rate}))
 
 
-def test_ended_short_and_ahead():
-    r = line(end_date=DAY, lifetime_impressions_delivered=270_000, status="Completed")
-    assert "ended_short" in kinds(r)
-    assert "ended_short" not in kinds(line(end_date=DAY, lifetime_impressions_delivered=299_000))
-    assert kinds(line(pacing_pct=140.0, pace_band="over")) == ["ahead"]
+def test_asap_setting_is_a_fix_unless_notes_say_so():
+    asap = by_kind(line(gam={"delivery_rate": "AS_FAST_AS_POSSIBLE"}))["asap"]
+    assert asap["section"] == "fix" and asap["severity"] == "critical"
+    assert by_kind(line(gam={"delivery_rate": "AS_FAST_AS_POSSIBLE", "notes": "ASAP per IO"})) == {}
+    upcoming = line(start_date=DAY + timedelta(days=4), lifetime_impressions_delivered=0,
+                    gam={"delivery_rate": "AS_FAST_AS_POSSIBLE"})
+    assert by_kind(upcoming)["asap"]["section"] == "upcoming"
 
 
-def test_viewability_drop_beats_band_and_needs_volume():
-    drop = line(viewable_imps_1d=5_000, measurable_imps_1d=10_000, view_prior=72.0)
-    i = dl.direct_line_issues(drop, DAY)[0]
-    assert i["kind"] == "viewability" and "fell to 50%" in i["text"] and "was 72%" in i["text"]
-    assert kinds(line(viewable_imps_1d=50, measurable_imps_1d=100, view_prior=72.0)) == []
-    low = dl.direct_line_issues(line(viewability=40.0, view_band="red"), DAY)[0]
-    assert low["text"] == "Viewability 40% (benchmark 70%)"
+def gam(placeholders=((300, 250), (728, 90)), licas=(("ACTIVE", (300, 250)), ("ACTIVE", (728, 90))),
+        forecast=None, **kw):
+    g = {"placeholders": [{"w": w, "h": h, "size_type": "PIXEL"} for w, h in placeholders],
+         "licas": [{"status": st, "sizes": [sz]} for st, sz in licas],
+         "video": False, "skip_inventory_check": False, "forecast": forecast, "delivery_rate": "EVENLY"}
+    g.update(kw)
+    return g
 
 
-def test_ctr_drop_and_band():
-    drop = line(clicks_1d=10, impressions_1d=20_000, ctr_prior=0.2)
-    assert "CTR fell to 0.05%" in dl.direct_line_issues(drop, DAY)[0]["text"]
-    assert kinds(line(clicks_1d=1, impressions_1d=2_000, ctr_prior=0.2)) == []  # too little volume
-    assert kinds(line(ctr=0.05, ctr_band="red")) == ["ctr"]
+def test_forecast_thresholds_and_confirmation():
+    f = lambda pred, **kw: by_kind(line(cpm_rate=10.0, gam=gam(forecast={"predicted": pred, "delivered": 110_000}),
+                                        **kw)).get("overbooked")
+    assert f(170_000) is None                                        # 93%: fine mid-flight
+    late = f(170_000, end_date=DAY + timedelta(days=8))              # ...but not in the last 10 days
+    assert late["value"] == "93%" and late["confirm"]
+    low = f(100_000)                                                 # 70%
+    assert low["severity"] == "critical" and low["usd"] == pytest.approx(900)
+    assert by_kind(line(line_item_type="SPONSORSHIP", gam=gam(forecast={"predicted": 0, "delivered": 0}))) == {}
 
 
-def test_vcr_only_for_video_and_ivt():
-    r = line(is_video=True, video_completes_1d=400, video_starts_1d=1_000, vcr_prior=70.0,
-             vcr_cell=68.0, vcr_band="green")
-    assert kinds(r) == ["vcr"]
-    assert kinds(line(video_completes_1d=400, video_starts_1d=1_000, vcr_prior=70.0)) == []
-    i = dl.direct_line_issues(line(sivt=4.2, sivt_band="red"), DAY)[0]
-    assert i["kind"] == "ivt" and i["severity"] == "critical"
+def test_creative_gaps():
+    g = dl.creative_gaps([{"w": 300, "h": 250}, {"w": 728, "h": 90}, {"w": 1, "h": 1}],
+                         [{"status": "ACTIVE", "sizes": [(300, 250)]}, {"status": "INACTIVE", "sizes": [(728, 90)]}])
+    assert g == {"active": 1, "inactive": 1, "missing": ["728x90"]}
 
 
-def test_issues_come_in_section_order_and_rules_override():
-    r = line(sivt=5.0, sivt_band="red", impressions_1d=0, ctr=0.05, ctr_band="red")
-    assert kinds(r) == ["no_delivery", "ctr", "ivt"]
-    assert "ahead" not in kinds(line(pacing_pct=140.0, pace_band="over"), ahead_pct=150.0)
+def test_missing_creatives():
+    assert by_kind(line(gam=gam())) == {}
+    some = by_kind(line(gam=gam(licas=[("ACTIVE", (300, 250))])))["creatives"]
+    assert some["severity"] == "watch" and "728x90" in some["text"] and some["section"] == "fix"
+    tmrw = line(start_date=DAY + timedelta(days=1), lifetime_impressions_delivered=0,
+                gam=gam(licas=[("INACTIVE", (300, 250))]))
+    assert by_kind(tmrw)["creatives"]["severity"] == "critical"
+    later = line(start_date=DAY + timedelta(days=5), lifetime_impressions_delivered=0, gam=gam(licas=[]))
+    i = by_kind(later)["creatives"]
+    assert i["severity"] == "watch" and i["section"] == "upcoming"
+    assert list(by_kind(line(status="Needs creatives", gam=gam(licas=[])))) == ["not_live"]
+
+
+# ── Quality drops ───────────────────────────────────────────────────────
+def test_quality_rules():
+    drop = by_kind(line(viewable_imps_1d=5_000, measurable_imps_1d=10_000, view_prior=72.0))["viewability"]
+    assert drop["section"] == "quality" and drop["value"] == "50%"
+    assert by_kind(line(viewability=50.0, view_band="red", lifetime_measurable_imps=50_000)) == {}
+    assert by_kind(line(viewability=0.0, view_band="red", lifetime_measurable_imps=50_000,
+                        ad_format="Interstitial", viewable_imps_1d=0)) == {}
+    assert "ctr" in by_kind(line(clicks_1d=10, impressions_1d=20_000, ctr_prior=0.2))
+    assert by_kind(line(ctr=0.05, ctr_band="red")) == {}
+    assert by_kind(line(sivt=4.2, sivt_band="red", ivt_monitored=50_000))["ivt"]["severity"] == "watch"
+    assert by_kind(line(sivt=12.0, sivt_band="red", ivt_monitored=50_000))["ivt"]["severity"] == "critical"
+    assert by_kind(line(sivt=100.0, sivt_band="red", ivt_monitored=12)) == {}
+
+
+# ── Rows, memory, escalation, changes ───────────────────────────────────
+def found_for(*rows):
+    return [{"row": r, "issues": dl.direct_line_issues(r, DAY)} for r in rows]
+
+
+def test_rows_merge_issues_per_section():
+    r = line(status="Paused", start_date=DAY + timedelta(days=1), lifetime_impressions_delivered=0,
+             gam=gam(licas=[]))
+    dg = dl.digest_rows(found_for(r), {})
+    (key, _, _, rows), = dg["sections"]
+    assert key == "fix" and len(rows) == 1
+    assert [i["kind"] for i in rows[0]["issues"]] == ["not_live", "creatives"]
+    assert dg["first_run"] and dg["new"] == 1
+
+
+def test_streaks_fixed_and_escalation():
+    watch = line(line_item_id="2", viewable_imps_1d=5_000, view_prior=72.0)  # a Watch item
+    days = [DAY - timedelta(days=n) for n in range(1, 5)]
+    hist = {d: {("2", "viewability"), ("9", "no_delivery")} for d in days}
+    dg = dl.digest_rows(found_for(watch), hist, live_ids={"2", "9"})
+    row = dg["sections"][0][3][0]
+    assert row["streak"] == 5 and row["severity"] == "critical" and row["escalated"]
+    assert dg["open"] == 1 and dg["new"] == 0 and dg["fixed"] == ["9"]
+    # a line that simply ended isn't "fixed"
+    assert dl.digest_rows(found_for(watch), hist, live_ids={"2"})["fixed"] == []
+    assert dl.issue_streaks({("2", "ctr")}, hist) == {("2", "ctr"): 1}
+
+
+def test_forecast_needs_two_runs_in_a_row():
+    r = line(cpm_rate=10.0, gam=gam(forecast={"predicted": 100_000, "delivered": 110_000}))
+    assert dl.digest_rows(found_for(r), {})["sections"] == []
+    dg = dl.digest_rows(found_for(r), {DAY - timedelta(days=1): {("1", "overbooked")}})
+    assert dg["sections"][0][0] == "goal"
+
+
+def test_snapshot_changes_report_everything():
+    a = dl.gam_snapshot(gam(licas=[], status="PAUSED", end="2026-12-15", goal=1_380_000, targeting_hash="x",
+                            modified="2026-11-29 10:00"))
+    b = dl.gam_snapshot(gam(status="DELIVERING", end="2026-12-31", goal=1_200_000, targeting_hash="y",
+                            modified="2026-11-30 09:00"))
+    ch = dl.snapshot_changes(a, b)
+    assert "status PAUSED → DELIVERING" in ch and "end 2026-12-15 → 2026-12-31" in ch
+    assert "goal 1.38M → 1.20M" in ch and "active creatives 0 → 2" in ch and "targeting changed" in ch
+    assert dl.snapshot_changes(a, a) == [] and dl.snapshot_changes(None, b) == []
+    touched = dict(a, modified="2026-11-30 11:00")
+    assert dl.snapshot_changes(a, touched) == ["edited (no change to the fields this email tracks)"]
+    dg = dl.digest_rows(found_for(line(status="Needs creatives")), {}, changes={"1": ["goal 1M → 2M"]})
+    assert dg["sections"][0][3][0]["changes"] == ["goal 1M → 2M"]
+
+
+def test_account_manager_mapping():
+    assert dl.account_manager_for("Ivy Lee", {"ILee": "Ivy Lee"}, {"ILee": "Jane"}) == "Jane"
+    assert dl.account_manager_for("Ivy Lee", {"ILee": "Ivy Lee"}, {}) is None
+    assert dl.account_manager_for(float("nan"), {}, {}) is None
 
 
 # ── the email ───────────────────────────────────────────────────────────
@@ -136,19 +229,27 @@ def test_subject_and_rendering():
     import direct_digest as dd
     rows = [line(display_name="Jeep — Gladiator", impressions_1d=0, impressions_2d=0, cpm_rate=20,
                  ad_format="Display", seller_ae="J Gentile"),
-            line(line_item_id="2", display_name="Cartier — Holiday", ctr=0.05, ctr_band="red")]
-    found = [{"row": r, "issues": dl.direct_line_issues(r, DAY)} for r in rows]
-    assert dd.subject(found, DAY) == "Direct campaigns — 2 lines to look at, 1 to act on today (Mon Nov 30)"
-    assert dd.subject([], DAY) == "Direct campaigns — ✅ nothing to flag (Mon Nov 30)"
-    text = dd.render_text(found, 40, DAY, DAY + timedelta(days=1), "")
-    assert "ACT TODAY" in text and "WATCH" in text and text.index("Jeep") < text.index("Cartier")
-    assert "No impressions for 2 days" in text
-    page = dd.render_html(found, 40, DAY, DAY + timedelta(days=1), "21809957681")
-    assert "Act today" in page
-    gam = "https://admanager.google.com/21809957681#delivery/line_item/detail/line_item_id=1"
-    assert page.count(f'href="{gam}"') == 2  # the name and the "Open in GAM" button
-    assert "Open in GAM" in page
-    stale = dd.render_text(found, 40, DAY - timedelta(days=1), DAY + timedelta(days=1), "")
+            line(line_item_id="2", display_name="Cartier — Holiday", pacing_pct=60.0, pace_band="red",
+                 impressions_1d=1_000, impressions_2d=1_000, impressions_3d=1_000, cpm_rate=0.0)]
+    hist = {DAY - timedelta(days=1): {("2", "behind"), ("3", "no_delivery")}}
+    dg = dl.digest_rows(found_for(*rows), hist, live_ids={"1", "2", "3"}, changes={"2": ["end 2026-12-15 → 2026-12-31"]})
+    dg["fixed_changes"] = {"3": ["status PAUSED → DELIVERING"]}
+    assert dd.subject(dg, DAY) == "Direct check — 1 to fix in GAM, 1 new, 1 still open (Mon Nov 30)"
+    lookup = {"3": line(line_item_id="3", display_name="Bayer — Prostate")}
+    cfg = {"ae_names": {"JGentile": "J Gentile"}, "account_managers": {"JGentile": "Alex"}}
+    text = dd.render_text(dg, 40, DAY, DAY + timedelta(days=1), "", cfg, lookup)
+    assert "FIX IN GAM TODAY (1)" in text and "WON'T DELIVER AS PLANNED (1)" in text
+    assert "[Act today · New] Jeep — Gladiator" in text and "AM Alex" in text
+    assert "Day 2, still open" in text and "(no charge)" in text
+    assert "Changed in GAM since last run: end 2026-12-15 → 2026-12-31" in text
+    assert "FIXED SINCE LAST RUN (1)" in text and "Bayer — Prostate — status PAUSED → DELIVERING" in text
+    page = dd.render_html(dg, 40, DAY, DAY + timedelta(days=1), "21809957681", cfg, lookup)
+    gam_url = "https://admanager.google.com/21809957681#delivery/line_item/detail/line_item_id=1"
+    assert page.count(f'href="{gam_url}"') == 1 and "GAM &rarr;" in page
+    assert page.isascii()  # Outlook: every symbol as an entity
+    empty = dl.digest_rows([], {})
+    assert dd.subject(empty, DAY) == "Direct check — ✅ nothing to flag (Mon Nov 30)"
+    stale = dd.render_text(dg, 40, DAY - timedelta(days=1), DAY + timedelta(days=1), "", cfg, lookup)
     assert "hasn't landed" in stale
 
 
@@ -158,16 +259,19 @@ def fixture_db(tmp_path_factory):
     return build(tmp_path_factory.mktemp("dd") / "next.db")
 
 
-def test_collect_on_production_shaped_db(fixture_db):
-    """The digest reads the Campaigns view's own prepared frame end to end."""
+def test_end_to_end_on_production_shaped_db(fixture_db):
+    """Load → rules → rows → email, plus the memory round trip."""
     import sqlalchemy as sa
 
     import direct_digest as dd
-    df, cfg = dd.load_lines(sa.create_engine(f"sqlite:///{fixture_db}"))
+    eng = sa.create_engine(f"sqlite:///{fixture_db}")
+    df, cfg = dd.load_lines(eng)
     assert not df.empty
     day = dd.data_day(df, date.today())
     found, checked = dd.collect(df, day, cfg)
     assert checked >= len(found)
-    for f in found:
-        assert f["issues"] and all(i["kind"] in dict(dl.DIGEST_KINDS) for i in f["issues"])
-    assert dd.render_html(found, checked, day, date.today(), "")
+    dd.save_memory(eng, day - timedelta(days=1), found, {"1": {"status": "PAUSED"}})
+    hist, snaps = dd.load_memory(eng, day)
+    assert snaps == {"1": {"status": "PAUSED"}} and (not found or hist)
+    dg = dl.digest_rows(found, hist)
+    assert dd.render_html(dg, checked, day, date.today(), "", cfg, {}).isascii()
