@@ -91,3 +91,21 @@ def test_write_workbooks_fills_the_sharepoint_templates(tmp_path):
     assert abs(d["J8"].value - 1548738 / 368664647) < 1e-12 and d["B9"].value is None and d["J17"].value is None
     assert wb["instream video 2027"]["G8"].value.startswith("=IF(COUNT(")   # video total stays a formula
     assert "'inpage display 2027'!" in wb["Quarters"]["B7"].value          # roll-up retargeted to the new year
+
+
+def test_workbooks_store_formula_results(tmp_path):
+    """Previews that don't calculate (Protected View, Outlook, Quick Look) still show the discrepancy."""
+    pytest.importorskip("pycel")
+    import pandas as pd
+    from openpyxl import load_workbook
+    rows = _seed_rows()
+    gam = pd.DataFrame([{"ad_unit": "newsweek", "month": "2026-01", "ad_exchange": 1, "open_bidding": 1,
+                         "pmp_pa": 1, "ad_server": 1, "pmp_pd_pg": 1, "gam_total": 400_000_000},
+                        {"ad_unit": "vid.newsweek", "month": "2026-01", "ad_exchange": 1, "open_bidding": 0,
+                         "pmp_pa": 0, "ad_server": 1, "pmp_pd_pg": 0, "gam_total": 2}])
+    ga, gm = bt.write_workbooks(gam, rows, tmp_path, 2026, 1)
+    v = load_workbook(ga, data_only=True)["Y2026"]
+    assert round(v["F6"].value, 4) == 0.0312 and round(v["G6"].value, 4) == 0.0311   # Jan, Q1 as in the deck
+    assert load_workbook(ga)["Y2026"]["F6"].value.startswith("=IFERROR(")              # formula still there
+    d = load_workbook(gm, data_only=True)["inpage display 2026"]
+    assert round(d["I8"].value, 4) == round(1 - 368_664_647 / 400_000_000, 4)

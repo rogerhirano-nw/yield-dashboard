@@ -336,6 +336,55 @@ def _keep_merged_cells(wb) -> None:
                         c._style = copy(top._style)
 
 
+def _cache_formula_values(path: Path) -> None:
+    """Store each formula's computed result in the file next to the formula.
+    openpyxl saves formulas without results, and Excel's Protected View, Outlook
+    and SharePoint previews and Quick Look show those cells empty (the
+    discrepancy and SIVT roll-ups). pycel computes them; the formulas stay live
+    and Excel still recalculates on open."""
+    import html
+    import re
+    import zipfile
+
+    try:
+        from pycel import ExcelCompiler
+    except ImportError:  # the monthly workflow installs it; Excel still computes on open
+        print(f"  pycel not installed: {path.name} keeps formulas without stored results")
+        return
+
+    xl = ExcelCompiler(filename=str(path))
+    z = zipfile.ZipFile(path)
+    files = {n: z.read(n) for n in z.namelist()}
+    z.close()
+    wbx = files["xl/workbook.xml"].decode()
+    rels = files["xl/_rels/workbook.xml.rels"].decode()
+    target = {m.group(1): m.group(2) for m in re.finditer(r'<Relationship[^>]*Id="([^"]+)"[^>]*Target="([^"]+)"', rels)}
+    target.update({m.group(2): m.group(1) for m in re.finditer(r'<Relationship[^>]*Target="([^"]+)"[^>]*Id="([^"]+)"', rels)})
+    cell_re = re.compile(r'<c r="([A-Z]+[0-9]+)"([^>]*)>(<f>.*?</f>)(?:<v>[^<]*</v>|<v/>)?</c>', re.S)
+    for m in re.finditer(r'<sheet [^>]*name="([^"]+)"[^>]*r:id="([^"]+)"', wbx):
+        name, rid = html.unescape(m.group(1)), m.group(2)
+        part = "xl/" + target[rid].lstrip("/").removeprefix("xl/")
+        xml = files[part].decode()
+
+        def fill(c, name=name):
+            ref, attrs, f = c.group(1), re.sub(r'\s+t="[^"]*"', "", c.group(2)), c.group(3)
+            try:
+                v = xl.evaluate(f"'{name}'!{ref}")
+            except Exception:  # noqa: BLE001 — leave it to Excel
+                return c.group(0)
+            if isinstance(v, bool):
+                return f'<c r="{ref}"{attrs} t="b">{f}<v>{int(v)}</v></c>'
+            if isinstance(v, (int, float)):
+                return f'<c r="{ref}"{attrs}>{f}<v>{repr(float(v)) if isinstance(v, float) else v}</v></c>'
+            if v is None:
+                return c.group(0)
+            return f'<c r="{ref}"{attrs} t="str">{f}<v>{html.escape(str(v))}</v></c>'
+        files[part] = cell_re.sub(fill, xml).encode()
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as out:
+        for n, b in files.items():
+            out.writestr(n, b)
+
+
 def write_workbooks(df, rows: dict[int, dict], out: Path, year: int, through: int) -> tuple[Path, Path]:
     """The two TAG workbooks, filled into copies of the files AdOps keeps on
     SharePoint (templates/tag_dv_ga_template.xlsx, tag_dv_gam_template.xlsx), so
@@ -368,6 +417,7 @@ def write_workbooks(df, rows: dict[int, dict], out: Path, year: int, through: in
     wb.calculation = CalcProperties(fullCalcOnLoad=True)   # Excel recomputes the formulas on open
     ga = out / f"DV-GA_discrepancy_{year}.xlsx"
     wb.save(ga)
+    _cache_formula_values(ga)
 
     # ── DV-GAM: post-bid, GAM impressions vs DV measured, + SIVT ──
     wb = load_workbook(GAM_TEMPLATE)
@@ -394,6 +444,7 @@ def write_workbooks(df, rows: dict[int, dict], out: Path, year: int, through: in
     wb.calculation = CalcProperties(fullCalcOnLoad=True)
     gam = out / "DV-GAM_discrepancy_report.xlsx"
     wb.save(gam)
+    _cache_formula_values(gam)
     return ga, gam
 
 
