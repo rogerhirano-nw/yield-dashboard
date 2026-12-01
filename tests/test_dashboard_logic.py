@@ -1404,3 +1404,23 @@ def test_our_uid_status():
     assert our_uid_status("id5IdSystem") is None and our_uid_status("Permutive") is None
     assert our_uid_status("fabrickIdSystem") == "configured"
     assert our_uid_label("sent") == "✓ Configured · sent" and our_uid_label(None) == "—"
+
+
+def test_uid_audit_rows_and_setup():
+    import pandas as pd
+    from dashboard_logic import our_uid_status, uid_audit_rows, uid_setup_from_audit
+    loads = [{"configured": ["sharedId", "uid2", "unifiedId"], "eid_sources": ["pubcid.org", "adserver.org"],
+              "bidders": {"pubcid.org": ["rubicon", "ix"], "adserver.org": ["ttd"]}},
+             {"configured": ["sharedId", "uid2", "unifiedId"], "eid_sources": ["pubcid.org", "uidapi.com", "x.io"],
+              "bidders": {"pubcid.org": ["rubicon"], "uidapi.com": ["ttd"]}}]
+    rows = {r["module"]: r for r in uid_audit_rows(loads, "2026-12-08T11:00:00Z")}
+    assert rows["sharedId"]["sent"] and rows["sharedId"]["loads_sent"] == 2 and rows["sharedId"]["bidders_sent"] == 2
+    assert rows["uid2"]["sent"] and rows["uid2"]["loads_sent"] == 1 and rows["uid2"]["loads"] == 2
+    assert rows["eid:x.io"]["sent"] and not rows["eid:x.io"]["configured"]       # sent but not ours to configure
+    old = pd.DataFrame([{"run_at": "2026-12-01T11:00:00Z", "module": "id5Id", "configured": True, "sent": True}])
+    df = pd.concat([old, pd.DataFrame(rows.values())], ignore_index=True)
+    date, setup = uid_setup_from_audit(df)
+    assert date == "2026-12-08" and "id5Id" not in setup and "eid:x.io" not in setup   # latest run, configured only
+    assert setup == {"sharedId": True, "uid2": True, "unifiedId": True}
+    assert our_uid_status("uid2IdSystem", setup) == "sent" and our_uid_status("identityLinkIdSystem", setup) is None
+    assert uid_setup_from_audit(pd.DataFrame()) is None and uid_setup_from_audit(None) is None

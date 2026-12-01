@@ -1,0 +1,34 @@
+name: Weekly user-ID audit
+
+# Loads newsweek.com articles in headless Chromium and records which Prebid
+# user-ID modules are configured and which IDs reach bid requests →
+# newsweek_uid_audit (OpenSincera › User IDs, "Our Prebid"). Weekly on GitHub's
+# own scheduler: non-critical, so it doesn't need a Logic App.
+# docs/digests_and_health_check.md · scripts/uid_audit.py
+
+on:
+  schedule:
+    - cron: '17 11 * * 1'   # Mondays 11:17 UTC (06:17/07:17 ET)
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Print only, write nothing'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt playwright && playwright install --with-deps chromium
+      - run: python scripts/uid_audit.py ${{ inputs.dry_run && '--dry-run' || '' }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}

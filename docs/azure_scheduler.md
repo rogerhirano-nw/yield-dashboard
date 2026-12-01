@@ -33,6 +33,9 @@ the GitHub token from Key Vault with its own managed identity, and calls
 | `la-sched-applenews-daily` | apple-news | `daily-report.yml` | daily 10:00 |
 | `la-sched-applenews-monthly` | apple-news | `monthly-report.yml` | 3rd of the month 10:00 |
 
+Not on a Logic App: `uid_audit.yml` (weekly user-ID audit, Mondays 11:17 UTC)
+runs on GitHub's own `schedule:` cron — see `docs/digests_and_health_check.md`.
+
 Logic Apps can't do `frequency: Hour` with a fixed minute, so the hourly jobs are
 `Day` with all 24 hours listed.
 

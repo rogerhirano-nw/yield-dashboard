@@ -596,20 +596,30 @@ def _tech_stack(out, v, q):
 def _user_ids(out, mod, pubs):
     """OpenSincera › User IDs: the identity providers Newsweek and each peer pass
     to buyers, and the most used Prebid user-ID (UID) modules ecosystem-wide."""
+    aud = dl.uid_setup_from_audit(store().get("newsweek_uid_audit"))
+    adate, setup = aud if aud else (dl.NEWSWEEK_UID_AUDIT_DATE, dl.NEWSWEEK_UID_SETUP)
+    try:
+        stale = (today_et() - date.fromisoformat(adate)).days > 14
+    except ValueError:
+        stale = True
     out["note"] = ("UID = user ID. Identity providers add an identifier to bid requests so buyers can recognise "
                    "the user without third-party cookies. Two different sources for Newsweek: "
                    "\"OpenSincera saw\" = what OpenSincera's crawler detected on newsweek.com (a narrow list: vendor "
                    "scripts it recognises; peers are measured the same way, so their lists are likely incomplete too). "
-                   f"\"Our Prebid\" = what our Prebid is really configured with (user-ID audit of {dl.NEWSWEEK_UID_AUDIT_DATE}): "
+                   f"\"Our Prebid\" = what our Prebid is really configured with (weekly user-ID audit, latest {adate}): "
                    "\"sent\" = the ID went on bid requests for a signed-out visitor; \"configured\" = set up, "
                    "but the ID only resolves for some users (email-based IDs such as UID2 and RampID need a signed-in "
                    "or known reader). Highlighted rows = in our Prebid.")
-    ns = len(dl.NEWSWEEK_UID_SETUP)
-    nsent = sum(dl.NEWSWEEK_UID_SETUP.values())
+    ns = len(setup)
+    nsent = sum(setup.values())
     out["alerts"].append({"sev": "info", "text": (
         f"OpenSincera vs reality: our Prebid is configured with {ns} user-ID modules ({nsent} sent to bidders for a "
-        f"signed-out visitor in the {dl.NEWSWEEK_UID_AUDIT_DATE} audit); OpenSincera detects only a few of them on "
+        f"signed-out visitor in the {adate} audit); OpenSincera detects only a few of them on "
         "newsweek.com. Use \"Our Prebid\" for what we really run, \"OpenSincera saw\" only to compare with peers.")})
+    if stale:
+        out["alerts"].append({"sev": "amber", "text": (
+            f"The user-ID audit is from {adate}, more than two weeks old: the weekly audit "
+            "(uid_audit.yml) may be failing, so \"Our Prebid\" may be out of date.")})
     ours: list[str] = []
     if not pubs.empty and "tech_stack" in pubs:
         v, stacks, nwd = _stacks(pubs)
@@ -621,14 +631,14 @@ def _user_ids(out, mod, pubs):
             nw_ids = ids.get(nwd, [])
             med = pd.Series([len(ids[d]) for d in peers], dtype=float).median() if peers else None
             out["metrics"].append({"label": "Our Prebid user IDs", "value": f"{ns} configured", "fmt": "text",
-                                   "sub": f"{nsent} sent · audit {dl.NEWSWEEK_UID_AUDIT_DATE}", "help": OS_HELP["uid_real"]})
+                                   "sub": f"{nsent} sent · audit {adate}", "help": OS_HELP["uid_real"]})
             out["metrics"].append({"label": "OpenSincera saw on Newsweek", "value": ", ".join(nw_ids) or "none",
                                    "fmt": "text", "sub": f"{len(nw_ids)} vs peer median {med:.0f}" if med is not None and pd.notna(med) else None,
                                    "help": OS_HELP["uid_list"]})
             if m:
                 out["metrics"].append({"label": "Most used by peers", "value": m[0]["vendor"], "fmt": "text",
                                        "sub": f"{m[0]['peers']} of {len(peers)} peers"})
-                real = {r["vendor"]: dl.our_uid_status(r["vendor"]) for r in m}
+                real = {r["vendor"]: dl.our_uid_status(r["vendor"], setup) for r in m}
                 out["charts"].append(_hbar(pd.Series({r["vendor"]: float(r["peers"]) for r in m}).sort_values(),
                                            f"Identity providers: peers using (of {len(peers)}) · bold = in our Prebid",
                                            fmt="int", highlight=[k for k, x in real.items() if x], help=OS_HELP["uid_peers"]))
@@ -650,7 +660,7 @@ def _user_ids(out, mod, pubs):
             u["uid_module"] = u["module_name"].map(dl.uid_label)
             u["uid_vendor"] = u["module_name"].map(lambda n: dl.uid_module_vendor(n) or "")
             u["uid_pubs"] = pd.to_numeric(u.get("detected_count"), errors="coerce")
-            st_ = [dl.our_uid_status(n) for n in u["module_name"]]
+            st_ = [dl.our_uid_status(n, setup) for n in u["module_name"]]
             u["uid_real"] = [dl.our_uid_label(x) for x in st_]
             u["uid_os"] = ["✓" if dl.works_with(n, ours) else "—" for n in u["module_name"]]
             u["_hl"] = [bool(x) for x in st_]

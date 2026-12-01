@@ -45,6 +45,7 @@ TABLES: dict[str, str | None] = {
     "opensincera_adsystems": None,
     "opensincera_modules": None,
     "dashboard_settings": None,
+    "newsweek_uid_audit": None,   # weekly user-ID audit (scripts/uid_audit.py)
 }
 
 

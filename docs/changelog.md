@@ -4,6 +4,13 @@ Chronological record of shipped work. Durable "how it works" detail lives in
 `CLAUDE.md` (the feature/design sections); this file is the "what changed when,
 and why" index, keyed by PR. Newest first.
 
+## 2026-12-01 — Weekly user-ID audit
+
+`uid_audit.yml` (Mondays, GitHub cron) audits newsweek.com's Prebid user-ID
+setup into `newsweek_uid_audit`; the User IDs view's "Our Prebid" now reads
+the latest run instead of the hard-coded snapshot (kept as the fallback), and
+warns when the audit is over two weeks old.
+
 ## 2026-12-01 — User IDs: "Our Prebid" vs "OpenSincera saw"
 
 A user-ID audit of newsweek.com (headless Chrome, 2 articles × mobile/desktop,

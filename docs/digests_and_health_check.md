@@ -197,3 +197,25 @@ have since gone dark. The `*_deal_metadata` refreshes it used to run weekly
 are still part of the daily sweep (they feed nothing else today).
 
 **Since 2026-11-28 the health check and sweep alerts send as adops@newsweek.com** through the AdOps Power Automate flow (`adops_mail.py`, secret `MAIL_WEBHOOK_URL`), falling back to agentmail on any error. Temporary: the flow runs on Roger's Outlook connection; the durable path is the reporting@ Graph app (PR #430) once IT consents. Digest scripts share the outbound `POST /v0/inboxes/<inbox_id>/messages/send` pattern from `apple-news/daily_report.py`, triggered externally via `workflow_dispatch` by the Azure Logic Apps scheduler (`docs/azure_scheduler.md`; was cron-job.org until 2026-11-27) (GitHub-native `schedule:` drifts hours late), and support a local dry-run — `python <script> --dry-run` (needs `DATABASE_URL` in env; the flag skips the send only).
+
+## Weekly user-ID audit (`uid_audit.yml`)
+
+Mondays 11:17 UTC on GitHub's own scheduler (not a Logic App: it's
+non-critical, and this way it doesn't depend on the dispatch token).
+`scripts/uid_audit.py` loads 3 fresh newsweek.com articles × mobile/desktop in
+headless Chromium as a signed-out visitor and records, per Prebid user-ID
+module, whether any Prebid build on the page is configured with it
+(`userSync.userIds`, both `pbjs` and TTD's OpenAds `oajs`) and whether its ID
+reached bid requests (EIDs on `bidRequested`, mapped to modules by
+`dl.EID_SOURCE_MODULE`). Rows go to `newsweek_uid_audit` (one per module per
+run, ~a year kept). OpenSincera › User IDs reads the latest run for its
+"Our Prebid" column (`dl.uid_setup_from_audit`), falls back to the dated
+snapshot `dl.NEWSWEEK_UID_SETUP` when the table is empty, and shows an amber
+banner when the latest audit is over 14 days old.
+
+- *Configured but not sent* is normal for email-based IDs (UID2, LiveRamp
+  RampID, Google PAIR): they only resolve for signed-in / known readers.
+- If no load sees Prebid (site blocked the runner, page change), the run
+  fails and writes nothing, so the last good audit stays.
+- Manual run: Actions → *Weekly user-ID audit* → `dry_run` to print only.
+
