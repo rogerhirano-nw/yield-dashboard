@@ -1590,7 +1590,10 @@ DIGEST_DEFAULTS = {
     # (Roger, 2026-12-01). Newsletters have no format of their own, so they're
     # matched by a word in the line-item or order name.
     "dv_targeting_skip_formats": ["Apple News"],
-    "dv_targeting_skip_name_words": ["newsletter"],
+    # Matched ignoring case, spaces, "-" and "_": "AppleNews", "Apple-News" and
+    # "Apple News" are one word. An Apple News line's GAM format can read
+    # Display, so the name is the reliable signal.
+    "dv_targeting_skip_name_words": ["newsletter", "applenews"],
     "gam_window_days": 7,              # creatives / forecast / ASAP: lines starting within this
     "forecast_flag_pct": 90.0,         # GAM forecast swings 10-20 pts early in a flight
     "forecast_late_pct": 95.0,         # ... but in the last N days a shortfall is a makegood
@@ -1767,9 +1770,11 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
     # every branch; "vlp_floor" — lowest DV Viewability Level Prediction
     # (vlp, 0-10) it requires, None = not targeted. Absent = not read.
     dv_read = "ivt_avoidance" in gam
-    names = f"{row.get('line_item_name') or ''} {row.get('order_name') or ''}".lower()
-    newsletter = any(w.lower() in names for w in r["dv_targeting_skip_name_words"])
-    dv_applies = str(row.get("ad_format") or "") not in r["dv_targeting_skip_formats"] and not newsletter
+    squash = lambda x: re.sub(r"[\s_\-]+", "", str(x or "")).lower()  # noqa: E731
+    names = squash(row.get("line_item_name")) + " " + squash(row.get("order_name"))
+    newsletter = "newsletter" in names
+    dv_applies = (str(row.get("ad_format") or "") not in r["dv_targeting_skip_formats"]
+                  and not any(squash(w) in names for w in r["dv_targeting_skip_name_words"]))
 
     # Not set to deliver: running, or starting today/tomorrow, but GAM's
     # status says it can't serve.

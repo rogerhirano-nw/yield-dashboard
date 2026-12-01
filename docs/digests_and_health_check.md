@@ -112,8 +112,9 @@ Change any of them per key in the dashboard settings JSON under
   **Every** running or starting-within-7-days line DV applies to is checked
   too (Roger, 2026-12-01): no `ids` ≠ 1 → *Fix in GAM today* ("DV IVT"), Act
   today, or *Starting in the next 7 days* before launch. Not checked on Apple News or newsletter lines — DV's pre-bid keys don't
-  work there (`dv_targeting_skip_formats`; newsletters are matched by
-  "newsletter" in the line-item or order name, `dv_targeting_skip_name_words`).
+  work there (`dv_targeting_skip_formats`, plus "newsletter" / "Apple News" in
+  the line-item or order name, any spelling — `dv_targeting_skip_name_words`;
+  an Apple News line's GAM format can read Display, so the name decides).
   Newsletter lines aren't graded on viewability either (Active View can't
   measure an email).
 - **Low viewability checks `vlp`** (GAM key `vlp`, "DV Viewability Level

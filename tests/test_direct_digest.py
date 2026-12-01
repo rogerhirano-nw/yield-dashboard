@@ -342,6 +342,9 @@ def test_every_dv_line_needs_ids_targeting():
     assert by_kind(line(gam=dict(g, ivt_avoidance=True))) == {}
     assert by_kind(line(ad_format="Apple News", gam=g)) == {}
     assert by_kind(line(line_item_name="X_Newsletter_Y", gam=g)) == {}
+    for name in ("Cognizant-Discovery-2026-AppleNews_US_Display", "Genpact-Apple-News_US_Display",
+                 "Zoetis_US_AppleNews_Multi", "Foo_Apple_News_Bar"):
+        assert by_kind(line(line_item_name=name, ad_format="Display", gam=g)) == {}, name
     assert by_kind(line()) == {}  # GAM not read: say nothing
     up = by_kind(line(start_date=DAY + timedelta(days=4), lifetime_impressions_delivered=0, gam=g))["dv_ids"]
     assert up["section"] == "upcoming"
