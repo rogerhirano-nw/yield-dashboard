@@ -10,7 +10,8 @@ import build_tag_ivt_deck as bt  # noqa: E402
 
 def _seed_rows():
     return {m: {"ga4_pageviews": pv, "dv_prebid": dv, "sivt_display": sd, "sivt_video": sv,
-                "sivt_overall": bt.SEED_OVERALL_2026[m]}
+                "sivt_overall": bt.SEED_OVERALL_2026[m],
+                "dv_display_imps": bt.SEED_DV_IMPS[m][0], "dv_video_imps": bt.SEED_DV_IMPS[m][1]}
             for m, (pv, dv, sd, sv) in bt.SEED_2026.items()}
 
 
@@ -22,13 +23,15 @@ def test_aggregate_matches_the_deck_as_sent():
     assert agg["q_pre"][2] == ["Q3", "137,249,915", "130,356,279", "5.02%"]
     assert agg["q_pre"][4] == ["YTD", "505,703,853", "485,972,237", "3.90%"]
     assert agg["through"] == 9
-    assert agg["month_sivt"][4][2] == "0.07%"          # May display
-    # display dominates real weights, so overall follows display
+    # SIVT = DV Inventory Quality Fraud/SIVT ÷ Monitored, corrected 2026-12-01 (the deck sent
+    # through September showed every rate 10x too low, e.g. May display 0.07% instead of 0.65%).
+    assert agg["month_sivt"][4][2] == "0.65%"          # May display
+    assert agg["month_sivt"][0] == ["Jan", "0.40%", "0.42%", "0.24%"]   # overall weighted by DV imps
+    assert agg["month_sivt"][4] == ["May", "0.60%", "0.65%", "0.16%"]
+    assert agg["month_sivt"][8] == ["Sep", "0.53%", "0.57%", "0.22%"]
+    # DV impressions beat GAM weights, so passing GAM weights changes nothing
     w = {m: (9.0, 1.0) for m in range(1, 13)}
-    agg = bt.aggregate(_seed_rows(), w)
-    assert agg["month_sivt"][0] == ["Jan", "0.04%", "0.04%", "0.02%"]
-    assert agg["q_sivt"][4][0] == "YTD" and agg["q_sivt"][4][1] == "0.04%"
-    assert agg["month_sivt"][4] == ["May", "0.06%", "0.07%", "0.02%"]   # as sent
+    assert bt.aggregate(_seed_rows(), w)["month_sivt"] == agg["month_sivt"]
 
 
 def test_dv_impressions_beat_gam_weights():

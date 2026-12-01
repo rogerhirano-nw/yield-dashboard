@@ -4,6 +4,17 @@ Chronological record of shipped work. Durable "how it works" detail lives in
 `CLAUDE.md` (the feature/design sections); this file is the "what changed when,
 and why" index, keyed by PR. Newest first.
 
+
+## 2026-12-01 — TAG IVT deck: SIVT corrected (was 10× too low)
+
+The 2026 TAG IVT deck sent through September showed every monthly SIVT rate
+10× too low (a decimal slip when the workbook was filled, e.g. Sep display
+0.57% entered as 0.06%). All Jan–Nov display and video rates were re-read from
+DV Inventory Quality's exact per-device counts and `tag_ivt_months` rewritten,
+with DV monitored impressions for weighting; the deck was rebuilt through
+November (YTD SIVT 0.48%, still under the 1% goal). `SEED_2026` in
+`scripts/build_tag_ivt_deck.py` now carries the corrected rates and DV
+impressions; the runbook says how to read exact counts.
 ## 2026-12-01 — Weekly user-ID audit
 
 `uid_audit.yml` (Mondays, GitHub cron) audits newsweek.com's Prebid user-ID

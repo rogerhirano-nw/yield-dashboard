@@ -59,18 +59,34 @@ CREATE TABLE IF NOT EXISTS tag_ivt_months (
 )
 """
 
-# The 2026 deck as sent (data through September) — the starting rows, so the
-# first automatic deck matches what TAG already has. Rates are the deck's
-# 2-decimal figures.
-SEED_OVERALL_2026 = {1: 0.0004, 2: 0.0004, 3: 0.0004, 4: 0.0003, 5: 0.0006, 6: 0.0004,
-                     7: 0.0004, 8: 0.0004, 9: 0.0006}
+# The 2026 starting rows (data through September), used only when tag_ivt_months is empty.
+# Pageviews and DV pre-bid are the deck as sent. SIVT is DV Inventory Quality's exact
+# Fraud/SIVT ÷ Monitored per media type, read 2026-12-01: the deck sent through September
+# carried every SIVT rate 10x too low (e.g. Sep display 0.06% vs 0.57%), corrected here.
+# SEED_DV_IMPS = DV monitored impressions (display, video), which weight the overall rate.
 SEED_2026 = {
-    1: (88_799_843, 86_029_638, 0.0004, 0.0002), 2: (76_449_175, 73_990_594, 0.0004, 0.0003),
-    3: (78_906_939, 76_544_383, 0.0004, 0.0003), 4: (44_598_903, 43_771_981, 0.0003, 0.0002),
-    5: (40_298_053, 36_840_158, 0.0007, 0.0002), 6: (39_401_025, 38_439_204, 0.0004, 0.0001),
-    7: (41_820_559, 39_544_135, 0.0004, 0.0001), 8: (42_787_009, 40_292_568, 0.0004, 0.0002),
-    9: (52_642_347, 50_519_576, 0.0006, 0.0002),
+    1: (88_799_843, 86_029_638, 1548738/368664647, 98288/40866448),
+    2: (76_449_175, 73_990_594, 1269007/315183989, 96311/36763484),
+    3: (78_906_939, 76_544_383, 1189471/318200666, 107071/40385376),
+    4: (44_598_903, 43_771_981, 533193/180336104, 52202/21454918),
+    5: (40_298_053, 36_840_158, 1034029/158740796, 33143/20537936),
+    6: (39_401_025, 38_439_204, 785434/183194931, 32729/24230099),
+    7: (41_820_559, 39_544_135, 799682/193303004, 36781/25482161),
+    8: (42_787_009, 40_292_568, 860491/194517888, 47024/23052878),
+    9: (52_642_347, 50_519_576, 1368554/241814861, 62767/29126606),
 }
+SEED_DV_IMPS = {
+    1: (368_664_647, 40_866_448),
+    2: (315_183_989, 36_763_484),
+    3: (318_200_666, 40_385_376),
+    4: (180_336_104, 21_454_918),
+    5: (158_740_796, 20_537_936),
+    6: (183_194_931, 24_230_099),
+    7: (193_303_004, 25_482_161),
+    8: (194_517_888, 23_052_878),
+    9: (241_814_861, 29_126_606),
+}
+SEED_OVERALL_2026 = {m: None for m in SEED_2026}   # weighted from SEED_DV_IMPS
 
 
 # ── pure maths (tested) ──────────────────────────────────────────────────
@@ -239,9 +255,11 @@ def ensure_table(c) -> None:
     for m, (pv, dv, sd, sv) in SEED_2026.items():
         c.execute(sa.text(
             "INSERT INTO tag_ivt_months (month, ga4_pageviews, dv_prebid, sivt_display, "
-            "sivt_video, sivt_overall, note) VALUES (:m, :pv, :dv, :sd, :sv, :so, :n)"),
+            "sivt_video, sivt_overall, dv_display_imps, dv_video_imps, note) "
+            "VALUES (:m, :pv, :dv, :sd, :sv, :so, :di, :vi, :n)"),
             {"m": date(2026, m, 1), "pv": pv, "dv": dv, "sd": sd, "sv": sv,
-             "so": SEED_OVERALL_2026[m], "n": "from the 2026 deck sent through September"})
+             "so": SEED_OVERALL_2026[m], "di": SEED_DV_IMPS[m][0], "vi": SEED_DV_IMPS[m][1],
+             "n": "2026 deck through September; SIVT corrected 2026-12-01 from DV exact counts"})
 
 
 def engine():
