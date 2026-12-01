@@ -101,9 +101,9 @@ def test_runs_out_early_by_arithmetic_not_by_pace_pct():
                 **{f"impressions_{n}d": 25_000 for n in range(1, 8)})
     i = by_kind(fast)["runout"]
     assert i["section"] == "goal" and i["value"] == "Dec 8" and "12 days before" in i["text"]
-    # frontloaded but not running out early: nothing, however high the pace %
-    ok = line(pacing_pct=133.0, pace_band="over", gam={"delivery_rate": "FRONTLOADED"})
-    assert by_kind(ok) == {}
+    # GAM paces Evenly / Frontloaded lines itself: never "runs out early"
+    for rate in ("FRONTLOADED", "EVENLY"):
+        assert by_kind(dict(fast, gam={"delivery_rate": rate})) == {}
 
 
 def test_asap_setting_is_a_fix_unless_notes_say_so():

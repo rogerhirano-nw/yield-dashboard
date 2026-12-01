@@ -76,7 +76,7 @@ the settings snapshot). Rules: `dashboard_logic.direct_line_issues`,
 | Section | What lands there | Act today when |
 |---|---|---|
 | **Fix in GAM today** | running line with no delivery; running or starting-by-tomorrow line whose GAM status can't serve (Paused, Needs creatives, …) or with no active creative / an expected size without one; delivery set to "As fast as possible" | no delivery 2+ days or never; not live or no creatives and starting by tomorrow; ASAP always |
-| **Won't deliver as planned** | pace under 90% of target; GAM forecast under goal; on course to reach goal more than 3 days before the end | pace under 75% and the last 3 days' average doesn't cover the daily need; forecast under 80% and running or starting today |
+| **Won't deliver as planned** | pace under 90% of target; GAM forecast under goal; (setting unreadable) on course to reach goal more than 3 days early | pace under 75% and the last 3 days' average doesn't cover the daily need; forecast under 80% and running or starting today |
 | **Quality drops** | viewability or completion down 10+ pts yesterday, CTR halved, lifetime viewability under half its benchmark, DV SIVT ≥ 3% | SIVT ≥ 10% |
 | **Starting in the next 7 days** | the same GAM checks (creatives, forecast, ASAP) on lines that start after tomorrow | never (there's still time) |
 
@@ -95,9 +95,11 @@ Change any of them per key in the dashboard settings JSON under
   never shows (`confirm`).
 - **Pace: 3-day average, not yesterday.** One big or empty day flips
   "catching up" back and forth.
-- **Runs out early: > 3 days before the end.** Catches an ASAP setting or a
-  line delivering much faster than planned. Frontloaded lines are never
-  flagged just for running ahead — only if they'd run out early too.
+- **Runs out early: > 3 days before the end, only when GAM isn't pacing.**
+  GAM slows Evenly and Frontloaded lines down near the end itself, so
+  straight-line arithmetic on them is noise (the first real run flagged a
+  Frontloaded line "19 days early"). It applies when the delivery setting
+  couldn't be read; ASAP lines get their own check.
 - **ASAP:** a Direct line set to "As fast as possible" spends its goal and
   stops. If an IO really asks for it, put "ASAP" in the line's GAM notes and
   the check skips it.

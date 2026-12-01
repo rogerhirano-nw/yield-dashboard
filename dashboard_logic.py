@@ -1604,8 +1604,8 @@ DIGEST_SECTIONS = [
      "about to start, or set to deliver as fast as possible."),
     ("goal", "Won't deliver as planned",
      "Needs a decision, biggest dollars first. Pace under 90% of target (Act today under 75% when "
-     "the last 3 days aren't catching up); GAM forecast under 90% of goal (95% in the last 10 "
-     "days) two days running; or on course to reach goal well before the end date."),
+     "the last 3 days aren't catching up); or GAM forecast under 90% of goal (95% in the last 10 "
+     "days) two days running."),
     ("quality", "Quality drops",
      "A heads-up for the seller or DoubleVerify, not fixable in GAM: viewability or video "
      "completion down 10+ pts yesterday, CTR halved, SIVT 3% or more (Act today over 10%)."),
@@ -1817,8 +1817,13 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
                        + (f" · ~{_usd(usd)} at risk" if usd else ""), usd=usd)
 
     # Delivering too fast: the setting (ASAP) or the arithmetic (runs out early).
+    # GAM paces EVENLY and FRONTLOADED lines itself (it slows them near the
+    # end), so straight-line arithmetic says "runs out early" for lines that
+    # won't. It only means something when GAM isn't pacing: ASAP (its own
+    # check, below) or a setting we couldn't read.
+    paced_by_gam = str(gam.get("delivery_rate") or "") in ("EVENLY", "FRONTLOADED")
     runout = None
-    if graded and end and rate > 0:
+    if graded and end and rate > 0 and not paced_by_gam:
         reach = data_day + timedelta(days=math.ceil((goal - lt) / rate))
         early = (end - reach).days
         if early > r["runout_early_days"]:
@@ -1831,7 +1836,7 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
         add("asap", "critical", "Set to deliver as fast as possible — it will use up its goal early" + tail,
             value="ASAP", sub="delivery", detail="Delivery set to “As fast as possible”" + tail)
     elif runout:
-        setting = {"FRONTLOADED": " (Frontloaded)", "EVENLY": ""}.get(str(gam.get("delivery_rate") or ""), "")
+        setting = ""
         add("runout", "watch",
             f"At {_k(rate)}/day it reaches goal {_day(runout[0])}, {runout[1]} days before it ends {_day(end)}",
             value=f"{runout[0]:%b} {runout[0].day}", sub="hits goal",
