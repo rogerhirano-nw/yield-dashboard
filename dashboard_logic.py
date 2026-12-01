@@ -1728,7 +1728,8 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
         bits = [f"{_int(lt)} of {_int(goal)} delivered"]
         if days_left and days_left > 0:
             need = (goal - lt) / days_left
-            bits.append(f"needs ~{_int(need)}/day to finish, did {_int(imp_1d)} yesterday")
+            bits.append(f"needs ~{_int(need)}/day to finish, did {_int(imp_1d)} yesterday"
+                        + (" — catching up" if imp_1d >= need else ""))
         if end:
             bits.append(f"ends {_day(end)}")
         short = [f"{_k(lt)} of {_k(goal)}"]
