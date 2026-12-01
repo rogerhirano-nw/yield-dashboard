@@ -48,6 +48,10 @@ TABLES: dict[str, str | None] = {
 }
 
 
+# Connections this app holds open; table reads run this many at a time.
+DB_POOL = int(os.environ.get("DB_POOL_SIZE", "4"))
+
+
 def _url() -> str:
     url = os.environ.get("DATABASE_URL", "")
     if not url:
@@ -87,7 +91,10 @@ class Snapshot:
 
 class Store:
     def __init__(self) -> None:
-        self.engine = sa.create_engine(_url(), pool_size=6, max_overflow=2, pool_pre_ping=True,
+        # The DB is a Burstable B1ms: max_connections 50, a few reserved by Azure,
+        # shared by prod + staging (each doubled for a minute during a deploy)
+        # and the sweep jobs. Peak was 44 on 2026-11-28. Keep each app small.
+        self.engine = sa.create_engine(_url(), pool_size=DB_POOL, max_overflow=1, pool_pre_ping=True,
                                        pool_recycle=300)
         self.snap = Snapshot(self.engine, {}, 0)
         self.marks: dict[str, int] = {}
@@ -142,7 +149,7 @@ class Store:
         if not stale:
             return []
         t0 = time.time()
-        with ThreadPoolExecutor(max_workers=6) as ex:
+        with ThreadPoolExecutor(max_workers=DB_POOL) as ex:
             got = dict(zip(stale, ex.map(self._read, stale)))
         nxt = Snapshot(self.engine, {**cur.frames, **got}, cur.version + 1)
         log.info("reloaded %d table(s) in %.1fs: %s", len(stale), time.time() - t0, ", ".join(stale))

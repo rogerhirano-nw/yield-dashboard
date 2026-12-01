@@ -8,6 +8,25 @@ and why" index, keyed by PR. Newest first.
 
 The health check, sweep alerts and TAG IVT reminder (everything sent through `adops_mail.py`) arrived in Outlook as one run-on paragraph: the flow's HTML relied on a `white-space:pre-wrap` style that Outlook drops. `text_to_html` now emits a `<br>` per line and keeps indents and column gaps as `&nbsp;`. Test: `tests/test_adops_mail.py`.
 
+## 2026-11-30 — Dashboard DB pool 8 → 5 connections per app
+
+The Azure Postgres server is Burstable B1ms (1 vCore, 2 GB, `max_connections`
+50, a few reserved by Azure). Connections peaked at **44** on 2026-11-28 (deploy
+day): prod `adops` and staging `adops-next` each held up to 8 (pool 6 + overflow
+2), doubled briefly while a deploy overlaps the old and new instance, plus the
+sweep jobs (2 each). The pool is now `DB_POOL_SIZE` (default 4) + 1 overflow, and
+snapshot reloads read that many tables at a time (was 6). Same day:
+`pg_stat_statements.track` set to `top` on the server (it was loaded but
+recording nothing). Autonomous tuning / Query Store left **off**: unsupported
+under 4 vCores, and Microsoft warns against Query Store on Burstable.
+
+Also on 2026-11-30, in Azure (no code): the old Streamlit app
+`nw-adops-yield-dashboard` stopped and its secret settings removed; `adops`
+`DATABASE_URL` and both apps' Entra client secret moved to Key Vault references
+(`yield-db-url`, `entra-auth-client-secret`); `adops-next` HTTPS-only; archive
+storage hardened (see `docs/azure_db_migration.md`); Log Analytics daily cap 1 GB
+(normal ingestion is 13–41 MB/day).
+
 ## 2026-09-21 — `.DS_Store` untracked: `git pull --rebase` unblocked (#378)
 
 `.DS_Store` was committed to the repo despite `.gitignore` line 12 listing it —
