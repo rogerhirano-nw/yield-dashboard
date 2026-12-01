@@ -31,7 +31,7 @@ with `HEALTH_AUTO_REMEDIATE=0` or the workflow's `remediate` input.
 six parallel sweep jobs stampede the pooler at 09:00 UTC and the initial
 connect can time out, 2026-06-11); the 09:45 UTC check re-runs the sweep
 once, immediately (the sweep itself fires 09:00 UTC / 05:00 ET); the
-13:45 UTC follow-up check retries once more ~4h later. **One health email per
+13:45 UTC follow-up check retries once more ~4h later. **No email while a retry is still coming:** a run before 09:00 ET (`HEALTH_FINAL_HOUR_ET`) whose every failure is fixable by a re-run (stale data, failed sweep) re-runs the sweep and stays quiet; the 09:45 ET run (or the 18:00 UTC dead-man) reports the outcome. Green, or a failure a re-run can't fix (id format, join rate), sends at once. **One health email per
 ET day, at most** (since 2026-12-01): the first run that sends claims the
 day in table `health_mail_log` (atomic insert); every later run re-checks
 and remediates silently, red or green. Not clock-based — GitHub cron drifts

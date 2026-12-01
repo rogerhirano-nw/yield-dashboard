@@ -13,6 +13,8 @@ whole sweep in parallel because Magnite had hit its 15-minute limit
 ("cancelled" on 4 of the last 15 days). Now:
 - at most one health email per ET day (`health_mail_log` claim); later runs
   re-check and remediate quietly;
+- no email while a retry is still coming: a 05:45 ET run whose failures a
+  sweep re-run can fix stays quiet; the 09:45 ET run sends the outcome;
 - sweep jobs no longer email (`SWEEP_ALERT_EMAIL=1` to re-enable); their
   WARNING/ERROR lines appear in the health email as "Notes from the refresh";
 - `health_check.yml` and `refresh.yml` run one at a time (`concurrency:`);

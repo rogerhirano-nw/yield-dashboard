@@ -5,7 +5,8 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 
 from health_check import (CheckResult, _ago, _data_day, _eval_freshness,
-                          build_report, parse_sweep_log, should_send)
+                          build_report, hold_for_retry, is_final_attempt,
+                          parse_sweep_log, should_send)
 
 TODAY = date(2026, 6, 11)
 
@@ -153,3 +154,19 @@ def test_parse_sweep_log():
            "2026-12-01T10:46:35.00Z 2026-12-01 10:46:35,000 INFO Wrote 5 rows\n")
     assert parse_sweep_log("ttd", log) == ["ttd: ttd_chumba: not newer",
                                            "ttd: Refresh failed for x"]
+
+
+def test_hold_for_retry():
+    stale = CheckResult("magnite fresh", False, "old", remediable=True)
+    broken_ids = CheckResult("dv_ivt id format", False, "bad")
+    fine = CheckResult("a", True, "ok")
+    assert hold_for_retry([fine, stale], final=False)        # a later run will retry
+    assert not hold_for_retry([fine, stale], final=True)     # last attempt: report
+    assert not hold_for_retry([stale, broken_ids], final=False)  # re-run can't fix ids
+    assert not hold_for_retry([fine], final=False)           # green: send now
+
+
+def test_final_attempt_is_by_et_hour():
+    assert not is_final_attempt(datetime(2026, 12, 1, 10, 45, tzinfo=timezone.utc))  # 05:45 ET
+    assert is_final_attempt(datetime(2026, 12, 1, 14, 45, tzinfo=timezone.utc))      # 09:45 ET
+    assert is_final_attempt(datetime(2026, 12, 1, 18, 0, tzinfo=timezone.utc))       # dead-man

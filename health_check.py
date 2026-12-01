@@ -56,6 +56,9 @@ Optional:
                                  sends claims the day in health_mail_log; later
                                  runs re-check and remediate silently.
     HEALTH_AUTO_REMEDIATE        default "1"; "0" disables the sweep re-run
+    HEALTH_FINAL_HOUR_ET         default 9: runs before this ET hour stay quiet
+                                 when every failure is fixable by a re-run
+                                 (a later run retries and reports the outcome)
     GITHUB_TOKEN / GITHUB_REPOSITORY  for the sweep-liveness check and the
                                  remediation dispatch; both are present
                                  automatically in GitHub Actions
@@ -501,7 +504,7 @@ def build_report(results: list[CheckResult], today: date,
         lines.append("")
         if remediation:
             lines += [f"Automatic fix tried: {remediation}",
-                      "It still fails after the re-run, so a person needs to look.", ""]
+                      "It still fails after today's re-runs, so a person needs to look.", ""]
         lines += ["What to do: re-run the refresh in GitHub (Actions → Refresh cache → "
                   "Run workflow, or `gh workflow run refresh.yml`). If it fails again, "
                   "see docs/handover.md.", "", "Working normally:", ""]
@@ -632,6 +635,26 @@ def release_todays_email() -> None:
         logger.warning("Could not release today's mail claim (%s)", exc)
 
 
+# Runs at or after this ET hour are the day's last attempt (the 09:45 ET
+# Logic App run and the 18:00 UTC dead-man cron). Earlier runs hold back a
+# failure a later run can still fix. Logic Apps fire on time, so the clock is
+# safe here; a drifting GitHub cron only makes a run later, i.e. final.
+FINAL_ATTEMPT_HOUR_ET = int(os.environ.get("HEALTH_FINAL_HOUR_ET") or 9)
+
+
+def is_final_attempt(now: datetime | None = None) -> bool:
+    now = now or datetime.now(timezone.utc)
+    return now.astimezone(ZoneInfo("America/New_York")).hour >= FINAL_ATTEMPT_HOUR_ET
+
+
+def hold_for_retry(results: list[CheckResult], final: bool) -> bool:
+    """True = say nothing yet: something failed, every failure is one a sweep
+    re-run can fix, and a later run today will try again. Failures a re-run
+    can't fix (id format, join rate) are reported at once."""
+    failing = [r for r in results if not r.ok]
+    return bool(failing) and not final and all(r.remediable for r in failing)
+
+
 def should_send(all_ok: bool, only_failures: bool) -> bool:
     """Whether this run's verdict is worth an email at all. Failures always
     are; a green day is unless HEALTH_DIGEST_ONLY_FAILURES. Separately, only
@@ -701,6 +724,9 @@ def main(argv: list[str]) -> int:
         in ("1", "true", "yes")
     if dry_run:
         logger.info("--dry-run: not sending")
+    elif hold_for_retry(results, is_final_attempt()):
+        logger.info("Still failing but fixable; the %d:45 ET run will retry and report — "
+                    "not sending yet", FINAL_ATTEMPT_HOUR_ET)
     elif not should_send(all_ok, only_failures):
         logger.info("Green and HEALTH_DIGEST_ONLY_FAILURES is set — not sending")
     elif not claim_todays_email(all_ok):
