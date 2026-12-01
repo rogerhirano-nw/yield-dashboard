@@ -221,12 +221,22 @@ Impressions** (→ SIVT Rate; the same as 100% − the Fraud/SIVT Free Rate donu
 Repeat with **Video**, then the next month. Check: July 2026 Display reads
 193.4M, the workbook's July display figure.
 
-> **The SIVT goal is under 1%** (Roger, 2026-10-21). Worth knowing: for July
-> 2026 (display + video, unfiltered) the UI shows 836.5K Fraud/SIVT of 218.9M
-> monitored, about **0.38%** (Fraud/SIVT Free Rate 99.6%). The workbook's July
-> SIVT Rate is `0.0004` (0.04%) display and `0.0001` (0.01%) video, roughly 10×
-> lower. Both clear the 1% goal. Read the rate the same way every month so the
-> trend stays comparable.
+> **The SIVT goal is under 1%** (Roger, 2026-10-21).
+>
+> **Corrected 2026-12-01: the deck sent through September carried every SIVT
+> rate 10× too low** (a decimal slip: Sep display 0.57% was entered as `0.0006`
+> = 0.06%). Every 2026 month, display and video, was re-read from DV's exact
+> counts and `tag_ivt_months` rewritten (Roger: "fix the deck to the proper #").
+> Corrected YTD through November: 0.48% overall, 0.51% display, 0.22% video.
+> The rate is **Fraud/SIVT ÷ Monitored**, entered as a fraction (`0.0057` = 0.57%),
+> never the percentage figure itself.
+>
+> **Exact counts, not the rounded tiles:** the "Impression Distribution by Device"
+> chart's bars carry exact Monitored and SIVT impressions per device in their
+> accessibility labels (hover a bar to see one); summing the six devices gives
+> the exact month totals, and the "Fraud/SIVT Free Rate" donut's label holds the
+> exact rate (100% − it = the SIVT rate). Enter the monitored total as DV post-bid
+> impressions too, so the overall rate is weighted by DV's own counts.
 
 **Read the numbers off the UI tiles. No export is needed** (Roger, 2026-10-21).
 A tile shows impressions to the nearest 100k (370.0M → 370,000,000), which is
