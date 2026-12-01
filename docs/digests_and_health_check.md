@@ -8,7 +8,7 @@
 |---|---|---|---|---|
 | ~~Betting CPA (Spinfinite, IO1109)~~ **RETIRED** | `betting_daily_update.py` | `.github/workflows/betting_daily_digest.yml` | `BETTING_DIGEST_TO` (var) / `BETTING_DIGEST_CC` (var, optional) | `Newsweek Betting CPA digest — <yesterday>` |
 | ~~Weekly deal health (zero-bid PMP/PG deals)~~ **RETIRED** | `python -m deal_health` | ~~`.github/workflows/weekly_report.yml`~~ (deleted) | was hard-coded in the workflow (am@, adops@, revops@ + 3 sellers) | `Weekly Deal Health — <date>` |
-| Direct campaign check | `direct_digest.py` | `.github/workflows/direct_digest.yml` | `DIRECT_DIGEST_TO` (var; code default roger.hirano@newsweek.com) | `Direct check — N to fix in GAM, N new, N still open (<day>)` / `— ✅ nothing to flag` |
+| Direct campaign check | `direct_digest.py` | `.github/workflows/direct_digest.yml` | `DIRECT_DIGEST_TO` (var, **adops@newsweek.com** since 2026-12-01; code default roger.hirano@newsweek.com) + `DIRECT_DIGEST_CC` (var: am@newsweek.com, revops@newsweek.com; dropped on one-off `-f to=` runs) | `Direct check — N to fix in GAM, N new, N still open (<day>)` / `— ✅ nothing to flag` |
 | Data health check | `health_check.py` | `.github/workflows/health_check.yml` | `HEALTH_DIGEST_TO` (var, **adops@newsweek.com** since 2026-11-27; code default roger.hirano@newsweek.com) | `Yield health — ✅ all data up to date (<day>)` / `❌ N problems need a look (<day>)` |
 
 The health check runs after the sweep and verifies prod data invariants: DV
@@ -104,7 +104,16 @@ Change any of them per key in the dashboard settings JSON under
   stops. If an IO really asks for it, put "ASAP" in the line's GAM notes and
   the check skips it.
 - **SIVT: Watch from 3%, Act today from 10%; 1,000+ DV-monitored ads.** It's a
-  DoubleVerify/seller conversation, not a GAM fix; tiny samples read 60–100%.
+  DoubleVerify/seller conversation, not a GAM fix; tiny samples read 60–100% —
+  **unless the line doesn't target `ids` ≠ 1** (GAM key `ids`, "DV Invalid
+  Traffic Avoidance", values 0/1; Roger, 2026-12-01). Then it's a GAM fix: the
+  row moves to *Fix in GAM today*, Act today. "On" means every top-level OR
+  branch of the line's custom targeting carries `ids IS_NOT 1` (or `ids IS 0`).
+- **Low viewability checks `vlp`** (GAM key `vlp`, "DV Viewability Level
+  Prediction", values 0–10; Roger, 2026-12-01): no `vlp IS …` on every branch →
+  the row moves to *Fix in GAM today* (Watch) saying to add it; with it, the row
+  says which floor is already targeted. Both DV settings are part of the
+  change tracking ("DV IVT avoidance (ids ≠ 1) off → on").
 - **Viewability:** Interstitial and Apple News lines are never graded (Active
   View reads ~0% for creatives outside the slot). Lifetime below-benchmark is
   left to the dashboard unless it's under half the benchmark.

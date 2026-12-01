@@ -67,3 +67,5 @@ jobs:
           GAM_NETWORK_ID:     ${{ secrets.GAM_NETWORK_ID }}
           GAM_SERVICE_ACCOUNT_JSON: ${{ secrets.GAM_SERVICE_ACCOUNT_JSON }}  # read-only: creatives + forecasts
           DIRECT_DIGEST_TO:   ${{ inputs.to || vars.DIRECT_DIGEST_TO }}
+          # A one-off run to someone else (input "to") goes without the CCs.
+          DIRECT_DIGEST_CC:   ${{ inputs.to == '' && vars.DIRECT_DIGEST_CC || '' }}

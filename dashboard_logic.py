@@ -1748,12 +1748,18 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
     def money(imps):
         return None if math.isnan(cpm) or imps is None else max(imps, 0) * cpm / 1000
 
-    def add(kind, severity, text, value=None, sub=None, detail=None, usd=None, confirm=False):
+    def add(kind, severity, text, value=None, sub=None, detail=None, usd=None, confirm=False, section=None):
         """text: the full sentence (plain-text email). value/sub/detail: the
         headline number, its caption, and the rest of the sentence (HTML)."""
         out.append({"kind": kind, "severity": severity, "text": text, "value": value, "sub": sub,
                     "detail": detail or text, "usd": usd, "confirm": confirm,
-                    "section": "upcoming" if (not_started and start > today) else KIND_SECTION[kind]})
+                    "section": "upcoming" if (not_started and start > today) else (section or KIND_SECTION[kind])})
+
+    # DV pre-bid safeguards read from the line's GAM targeting (gam_checks):
+    # "ivt_avoidance" — targets ids ≠ 1 (DV Invalid Traffic Avoidance) on
+    # every branch; "vlp_floor" — lowest DV Viewability Level Prediction
+    # (vlp, 0-10) it requires, None = not targeted. Absent = not read.
+    dv_read = "ivt_avoidance" in gam
 
     # Not set to deliver: running, or starting today/tomorrow, but GAM's
     # status says it can't serve.
@@ -1856,13 +1862,27 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
     view_ok = in_flight and str(row.get("ad_format") or "") not in r["view_skip_formats"]
     dv_ = drop_pp("viewable_imps_1d", "measurable_imps_1d", row.get("view_prior"),
                   r["view_min_measurable_1d"], r["view_drop_pp"])
-    if view_ok and dv_:
-        add("viewability", "watch", f"Viewability fell to {dv_[0]:.0f}% yesterday (was {dv_[1]:.0f}%)",
-            value=f"{dv_[0]:.0f}%", sub=f"was {dv_[1]:.0f}%", detail=f"Viewability down {dv_[1] - dv_[0]:.0f} pts yesterday")
-    elif (view_ok and vt and not math.isnan(v) and v < float(vt) * r["view_floor_ratio"]
-          and _num(row.get("lifetime_measurable_imps")) >= r["view_min_measurable_lt"]):
-        add("viewability", "watch", f"Viewability {v:.0f}% (benchmark {float(vt):.0f}%)",
-            value=f"{v:.0f}%", sub=f"bench {float(vt):.0f}%", detail="Viewability under half the benchmark, lifetime")
+    def vlp_note():
+        """Is DV's viewability prediction targeting (vlp) on? Missing = a GAM fix."""
+        if not dv_read:
+            return "", None, "couldn't read the line's DV targeting"
+        floor = gam.get("vlp_floor")
+        if floor is None:
+            return (" · no DV viewability targeting (vlp) on the line — add it in GAM", "fix",
+                    "no DV Viewability Level Prediction (vlp) targeting")
+        return f" · DV viewability targeting already on (vlp ≥ {floor})", None, f"vlp ≥ {floor} already targeted"
+
+    if view_ok and (dv_ or (vt and not math.isnan(v) and v < float(vt) * r["view_floor_ratio"]
+                            and _num(row.get("lifetime_measurable_imps")) >= r["view_min_measurable_lt"])):
+        tail, sec, why = vlp_note()
+        if dv_:
+            add("viewability", "watch", f"Viewability fell to {dv_[0]:.0f}% yesterday (was {dv_[1]:.0f}%); {why}",
+                value=f"{dv_[0]:.0f}%", sub=f"was {dv_[1]:.0f}%",
+                detail=f"Viewability down {dv_[1] - dv_[0]:.0f} pts yesterday{tail}", section=sec)
+        else:
+            add("viewability", "watch", f"Viewability {v:.0f}% (benchmark {float(vt):.0f}%); {why}",
+                value=f"{v:.0f}%", sub=f"bench {float(vt):.0f}%",
+                detail=f"Viewability under half the benchmark, lifetime{tail}", section=sec)
 
     ci, cc, cp = _num(row.get("impressions_1d")), _num(row.get("clicks_1d")), _num(row.get("ctr_prior"))
     if (in_flight and not math.isnan(ci) and ci >= r["ctr_min_imps_1d"] and not math.isnan(cc)
@@ -1883,9 +1903,18 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
     mon = _num(row.get("ivt_monitored"))
     if (in_flight and row.get("sivt_band") == "red" and not math.isnan(s)
             and (math.isnan(mon) or mon >= r["ivt_min_monitored"])):
-        add("ivt", "critical" if s >= r["ivt_critical_pct"] else "watch",
-            f"Sophisticated invalid traffic {s:.1f}% (DoubleVerify)",
-            value=f"{s:.1f}%", sub="SIVT", detail="Sophisticated invalid traffic (DoubleVerify)")
+        if dv_read and not gam.get("ivt_avoidance"):
+            # The one IVT problem ops can fix in GAM: DV's avoidance key is off.
+            add("ivt", "critical", f"Sophisticated invalid traffic {s:.1f}% and the line doesn't target "
+                "ids ≠ 1 (DV Invalid Traffic Avoidance)", value=f"{s:.1f}%", sub="SIVT",
+                detail="SIVT (DoubleVerify) · the line doesn't target ids ≠ 1 (DV Invalid Traffic Avoidance) "
+                       "— add it in GAM", section="fix")
+        else:
+            on = (" · DV IVT avoidance (ids ≠ 1) already on — raise with DoubleVerify / the seller"
+                  if dv_read else " · couldn't read the line's DV targeting")
+            add("ivt", "critical" if s >= r["ivt_critical_pct"] else "watch",
+                f"Sophisticated invalid traffic {s:.1f}% (DoubleVerify)" + on.replace(" · ", "; "),
+                value=f"{s:.1f}%", sub="SIVT", detail="Sophisticated invalid traffic (DoubleVerify)" + on)
 
     if gam:
         for i in gam_line_issues(gam, row, data_day, r):
@@ -2055,7 +2084,8 @@ def digest_rows(found: list[dict], history: dict, live_ids: set | None = None,
 # What the email remembers about each line's GAM setup between runs.
 SNAPSHOT_FIELDS = [("status", "status"), ("start", "start"), ("end", "end"), ("goal", "goal"),
                    ("priority", "priority"), ("delivery_rate", "delivery"), ("active_creatives", "active creatives"),
-                   ("sizes", "sizes with creatives"), ("targeting", "targeting")]
+                   ("sizes", "sizes with creatives"), ("ivt_avoidance", "DV IVT avoidance (ids ≠ 1)"),
+                   ("vlp_floor", "DV viewability targeting (vlp ≥)"), ("targeting", "targeting")]
 
 
 def gam_snapshot(gam: dict) -> dict:
@@ -2066,6 +2096,9 @@ def gam_snapshot(gam: dict) -> dict:
             "goal": gam.get("goal"), "priority": gam.get("priority"),
             "delivery_rate": gam.get("delivery_rate"), "active_creatives": len(active),
             "sizes": ",".join(sorted({_size(w, h) for x in active for (w, h) in (x.get("sizes") or [])})),
+            "ivt_avoidance": ("on" if gam["ivt_avoidance"] else "off") if "ivt_avoidance" in gam else None,
+            "vlp_floor": (gam.get("vlp_floor") if gam.get("vlp_floor") is not None else "off")
+            if "ivt_avoidance" in gam else None,
             "targeting": gam.get("targeting_hash"), "modified": gam.get("modified")}
 
 
@@ -2122,3 +2155,52 @@ def describe_change(diffs: list[str], events: list[dict] | None, tz=None) -> str
         head += f", {len(events)} edits"
     body = "; ".join(diffs) if diffs else "settings this email doesn't track"
     return f"{head}: {body}"
+
+
+
+# ── DV pre-bid targeting in a GAM custom-targeting tree ─────────────────
+# Tree shape (direct_digest._tree): {"logic": "OR"|"AND", "children": [...]}
+# or a leaf {"key": key_id, "op": "IS"|"IS_NOT", "vals": [value_id, ...]}.
+# GAM serves a line when ANY top-level OR branch matches, so a safeguard is
+# only "on" if every branch carries it.
+
+def _branches(tree) -> list:
+    if not tree:
+        return []
+    if tree.get("logic") == "OR":
+        return tree.get("children") or []
+    return [tree]
+
+
+def _leaves(node) -> list:
+    if not node:
+        return []
+    if "key" in node:
+        return [node]
+    return [x for ch in (node.get("children") or []) for x in _leaves(ch)]
+
+
+def ids_excluded(tree, ids_key, v1, v0=None) -> bool:
+    """True if every branch targets ids IS NOT 1 (or ids IS 0 only)."""
+    def ok(leaf):
+        vals = {str(v) for v in leaf.get("vals") or []}
+        return str(leaf.get("key")) == str(ids_key) and (
+            (leaf.get("op") == "IS_NOT" and str(v1) in vals)
+            or (v0 is not None and leaf.get("op") == "IS" and vals == {str(v0)}))
+    br = _branches(tree)
+    return bool(br) and all(any(ok(lf) for lf in _leaves(b)) for b in br)
+
+
+def vlp_floor(tree, vlp_key, names: dict):
+    """Lowest DV Viewability Level Prediction level (vlp IS …) the line
+    requires across every branch, or None if any branch doesn't target vlp.
+    ``names``: {value_id: "0".."10"}."""
+    floors = []
+    for b in _branches(tree):
+        lv = [int(names[str(v)]) for lf in _leaves(b)
+              if str(lf.get("key")) == str(vlp_key) and lf.get("op") == "IS"
+              for v in (lf.get("vals") or []) if str(names.get(str(v), "")).isdigit()]
+        if not lv:
+            return None
+        floors.append(min(lv))
+    return min(floors) if floors else None
