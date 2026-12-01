@@ -67,17 +67,23 @@ def test_not_live_in_flight_and_starting_soon():
     assert kinds(line(status="Needs creatives")) == ["not_live"]
     i = dl.direct_line_issues(line(status="Needs creatives", start_date=DAY + timedelta(days=2),
                                    lifetime_impressions_delivered=0), DAY)
-    assert i[0]["kind"] == "not_live" and "starts" in i[0]["text"]
+    assert i[0]["kind"] == "not_live" and "but it starts" in i[0]["text"]
     assert dl.direct_line_issues(line(status="Paused"), DAY)[0]["severity"] == "watch"
+    # paused mid-flight with no delivery all week = parked on purpose
+    parked = line(status="Paused", **{f"impressions_{n}d": 0 for n in range(1, 8)})
+    assert kinds(parked) == []
     # starting next week is not today's problem
     assert kinds(line(status="Needs creatives", start_date=DAY + timedelta(days=7))) == []
 
 
 def test_behind_pace_bands_and_daily_need():
-    red = dl.direct_line_issues(line(pacing_pct=60.0, pace_band="red"), DAY)[0]
+    red = dl.direct_line_issues(line(pacing_pct=60.0, pace_band="red", impressions_1d=5_000), DAY)[0]
     assert red["kind"] == "behind" and red["severity"] == "critical"
-    assert "needs ~9,500/day" in red["text"] and "did 10,000 yesterday" in red["text"]
+    assert "needs ~9,500/day" in red["text"] and "did 5,000 yesterday" in red["text"]
     assert dl.direct_line_issues(line(pacing_pct=85.0, pace_band="amber"), DAY)[0]["severity"] == "watch"
+    # red but delivering more than it needs per day: catching up, so Watch
+    up = dl.direct_line_issues(line(pacing_pct=60.0, pace_band="red", impressions_1d=20_000), DAY)[0]
+    assert up["severity"] == "watch" and "catching up" in up["text"]
 
 
 def test_pace_ignores_sponsorship_no_goal_and_first_day():
@@ -96,6 +102,12 @@ def test_landing_risk_when_ending_soon():
 def test_ended_short_and_ahead():
     r = line(end_date=DAY, lifetime_impressions_delivered=270_000, status="Completed")
     assert "ended_short" in kinds(r)
+    # a line that just ended is reported once, as ended short, not also as behind pace
+    assert kinds(line(end_date=DAY, lifetime_impressions_delivered=150_000, pacing_pct=50.0,
+                      pace_band="red")) == ["ended_short"]
+    # "lands at 99%" is not worth a line
+    assert kinds(line(end_date=DAY + timedelta(days=2), lifetime_impressions_delivered=280_000,
+                      impressions_1d=9_000)) == []
     assert "ended_short" not in kinds(line(end_date=DAY, lifetime_impressions_delivered=299_000))
     assert kinds(line(pacing_pct=140.0, pace_band="over")) == ["ahead"]
 
@@ -105,15 +117,20 @@ def test_viewability_drop_beats_band_and_needs_volume():
     i = dl.direct_line_issues(drop, DAY)[0]
     assert i["kind"] == "viewability" and "fell to 50%" in i["text"] and "was 72%" in i["text"]
     assert kinds(line(viewable_imps_1d=50, measurable_imps_1d=100, view_prior=72.0)) == []
-    low = dl.direct_line_issues(line(viewability=40.0, view_band="red"), DAY)[0]
-    assert low["text"] == "Viewability 40% (benchmark 70%)"
+    low = dl.direct_line_issues(line(viewability=30.0, view_band="red", lifetime_measurable_imps=50_000), DAY)[0]
+    assert low["text"] == "Viewability 30% (benchmark 70%)"
+    # merely below benchmark is the dashboard's job, not a daily email
+    assert kinds(line(viewability=50.0, view_band="red", lifetime_measurable_imps=50_000)) == []
+    # interstitials read ~0% in Active View (rendered outside the slot): never graded
+    assert kinds(line(viewability=0.0, view_band="red", lifetime_measurable_imps=50_000,
+                      ad_format="Interstitial", viewable_imps_1d=0)) == []
 
 
 def test_ctr_drop_and_band():
     drop = line(clicks_1d=10, impressions_1d=20_000, ctr_prior=0.2)
     assert "CTR fell to 0.05%" in dl.direct_line_issues(drop, DAY)[0]["text"]
     assert kinds(line(clicks_1d=1, impressions_1d=2_000, ctr_prior=0.2)) == []  # too little volume
-    assert kinds(line(ctr=0.05, ctr_band="red")) == ["ctr"]
+    assert kinds(line(ctr=0.05, ctr_band="red")) == []  # lifetime CTR: dashboard only
 
 
 def test_vcr_only_for_video_and_ivt():
@@ -121,13 +138,14 @@ def test_vcr_only_for_video_and_ivt():
              vcr_cell=68.0, vcr_band="green")
     assert kinds(r) == ["vcr"]
     assert kinds(line(video_completes_1d=400, video_starts_1d=1_000, vcr_prior=70.0)) == []
-    i = dl.direct_line_issues(line(sivt=4.2, sivt_band="red"), DAY)[0]
+    i = dl.direct_line_issues(line(sivt=4.2, sivt_band="red", ivt_monitored=50_000), DAY)[0]
     assert i["kind"] == "ivt" and i["severity"] == "critical"
+    assert kinds(line(sivt=100.0, sivt_band="red", ivt_monitored=12)) == []  # tiny DV sample
 
 
 def test_issues_come_in_section_order_and_rules_override():
-    r = line(sivt=5.0, sivt_band="red", impressions_1d=0, ctr=0.05, ctr_band="red")
-    assert kinds(r) == ["no_delivery", "ctr", "ivt"]
+    r = line(sivt=5.0, sivt_band="red", impressions_1d=0, viewable_imps_1d=2_000, view_prior=70.0)
+    assert kinds(r) == ["no_delivery", "viewability", "ivt"]
     assert "ahead" not in kinds(line(pacing_pct=140.0, pace_band="over"), ahead_pct=150.0)
 
 
@@ -136,7 +154,7 @@ def test_subject_and_rendering():
     import direct_digest as dd
     rows = [line(display_name="Jeep — Gladiator", impressions_1d=0, impressions_2d=0, cpm_rate=20,
                  ad_format="Display", seller_ae="J Gentile"),
-            line(line_item_id="2", display_name="Cartier — Holiday", ctr=0.05, ctr_band="red")]
+            line(line_item_id="2", display_name="Cartier — Holiday", pacing_pct=85.0, pace_band="amber")]
     found = [{"row": r, "issues": dl.direct_line_issues(r, DAY)} for r in rows]
     assert dd.subject(found, DAY) == "Direct campaigns — 2 lines to look at, 1 to act on today (Mon Nov 30)"
     assert dd.subject([], DAY) == "Direct campaigns — ✅ nothing to flag (Mon Nov 30)"

@@ -75,11 +75,12 @@ dashboard settings):
 | Section | Flagged when | Severity |
 |---|---|---|
 | No delivery | in flight, not paused/completed, goal not met, 0 impressions on the latest day(s) | Act today if 2+ days or never delivered; Watch for one day |
-| Not set to deliver | in flight or starting by tomorrow, GAM status Needs creatives / Inactive / Draft / Pending approval / Disapproved / Paused | Act today (Paused: Watch) |
-| Behind pace / won't hit goal | pace band red (< 75% of target) or amber (< 90%), from day 2 of the flight; or ending within 7 days and projected under goal at yesterday's rate. Shows the daily delivery needed vs yesterday's | red: Act today |
-| Ended under goal | ended on the data day under 98% of goal | Act today |
-| Viewability / CTR / Video completion | yesterday dropped sharply against the line's earlier lifetime (10pp; CTR halved; with minimum volume), else the lifetime value is in the red band | Watch |
-| Invalid traffic | DV SIVT ≥ 3% | Act today |
+| Not set to deliver | starting by tomorrow, or mid-flight, with GAM status Needs creatives / Inactive / Draft / Pending approval / Disapproved / Paused. A line paused mid-flight that served nothing for 7 days is treated as parked and left out | Act today (Paused: Watch) |
+| Behind pace / won't hit goal | pace band red (< 75% of target) or amber (< 90%), from day 2 of the flight; or ending within 7 days and projected under 95% of goal. Shows the daily delivery needed vs yesterday's | red: Act today, unless yesterday already beat the daily need ("catching up") |
+| Ended under goal | ended on the data day under 98% of goal (such a line is not also listed as behind pace) | Act today |
+| Viewability | dropped 10+ pts yesterday vs the line's earlier lifetime (1k+ measurable), or lifetime under half the benchmark (10k+ measurable). Interstitial and Apple News lines are never graded: Active View reads ~0% for creatives outside the slot | Watch |
+| CTR / Video completion | yesterday's CTR halved (10k+ impressions), or completion down 10+ pts (1k+ starts). Lifetime below-benchmark is left to the dashboard | Watch |
+| Invalid traffic | DV SIVT ≥ 3% with at least 1,000 monitored ads on the latest DV day | Act today |
 | Ahead of pace | pacing over 125% | Watch |
 
 Sponsorships and lines without an impression goal are never graded on pace.

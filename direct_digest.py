@@ -74,7 +74,26 @@ def load_lines(engine) -> tuple[pd.DataFrame, dict]:
                 log.warning("table %s unavailable", t)
                 frames[t] = pd.DataFrame()
     snap = Snapshot(engine, frames, 1)
-    return campaigns._build(snap), settings(snap)
+    df = campaigns._build(snap)
+    if not df.empty:
+        df["ivt_monitored"] = ivt_volume(frames.get("dv_ivt"), df, campaigns._dv(snap)["ivt_col"], campaigns._key)
+    return df, settings(snap)
+
+
+def ivt_volume(ivt: pd.DataFrame | None, df: pd.DataFrame, col: str, key) -> list:
+    """DV monitored ads on each line's latest DV day: the sample behind its
+    SIVT share (a 100% share on 5 ads is noise)."""
+    if ivt is None or ivt.empty or "monitored_ads" not in ivt:
+        return [None] * len(df)
+    v = ivt.copy()
+    v["line_item_id"] = v["line_item_id"].astype("string").str.replace(r"\.0$", "", regex=True)
+    v["monitored_ads"] = pd.to_numeric(v["monitored_ads"], errors="coerce").fillna(0)
+    v["date"] = pd.to_datetime(v["date"], errors="coerce")
+    if col == "line_item_name":
+        v[col] = v[col].astype(str).str.replace(r"^#\d+\s+", "", regex=True)
+    last = v.groupby(col)["date"].transform("max")
+    vol = v[v["date"] == last].groupby(col)["monitored_ads"].sum().to_dict()
+    return [vol.get(key(r, col)) for r in df.to_dict("records")]
 
 
 def data_day(df: pd.DataFrame, today: date) -> date:
