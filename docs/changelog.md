@@ -4,6 +4,20 @@ Chronological record of shipped work. Durable "how it works" detail lives in
 `CLAUDE.md` (the feature/design sections); this file is the "what changed when,
 and why" index, keyed by PR. Newest first.
 
+## 2026-12-01 — User IDs: "Our Prebid" vs "OpenSincera saw"
+
+A user-ID audit of newsweek.com (headless Chrome, 2 articles × mobile/desktop,
+signed-out) found our two Prebid builds (pbjs v11.51, The Trade Desk OpenAds
+`oajs` v10.29) configured with 13 user-ID modules; 6 were sent to all 15 bidders
+(publisher-provided, Lotame, Criteo, Teads, TTD Unified ID, SharedID).
+Email-based IDs (UID2, LiveRamp RampID, Google PAIR) plus LiveIntent, Fabrick,
+Merkle and AMX are configured but didn't resolve for a signed-out visitor. No
+ID5 module (id5-sync.com calls are bidder cookie syncs). OpenSincera's crawler
+lists only Google, LiveRamp and Lotame for Newsweek, so the User IDs view now
+shows both: "Our Prebid" (`dl.NEWSWEEK_UID_SETUP`, dated snapshot;
+`dl.our_uid_status`) drives the highlight, "OpenSincera saw" is kept for the
+like-for-like peer comparison, with a banner explaining the difference.
+
 ## 2026-12-01 — OpenSincera › User IDs: highlight what we work with; similar-publisher pull fix
 
 User IDs highlights the identity providers detected on newsweek.com (Google,
