@@ -4,6 +4,15 @@ Chronological record of shipped work. Durable "how it works" detail lives in
 `CLAUDE.md` (the feature/design sections); this file is the "what changed when,
 and why" index, keyed by PR. Newest first.
 
+## 2026-12-01 — Direct check to adops@ (cc am@, revops@); DV targeting checks
+
+The email goes to adops@newsweek.com with am@ and revops@ in CC (repo vars
+`DIRECT_DIGEST_TO` / `DIRECT_DIGEST_CC`; `adops_mail.send` takes `cc`). For
+SIVT lines it checks the GAM targeting for `ids` ≠ 1 (DV Invalid Traffic
+Avoidance) and for low viewability `vlp` (DV Viewability Level Prediction);
+a missing one makes the row a GAM fix. On 2026-12-01, 31 of 38 delivering
+Direct lines carried `ids` ≠ 1 on every branch and 14 targeted `vlp` (floor 6).
+
 ## 2026-12-01 — Direct check daily at 9 AM ET
 
 Per Roger: every day (weekends too) at 09:00 ET instead of weekdays 07:15. An

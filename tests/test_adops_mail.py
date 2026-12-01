@@ -72,3 +72,20 @@ def test_flow_5xx_is_retried_then_succeeds(monkeypatch):
     monkeypatch.setattr(adops_mail.time, "sleep", lambda s: None)
     adops_mail.send(["a@b.c"], "s", "t")
     assert len(calls) == 2
+
+
+def test_cc_is_passed_to_the_flow(monkeypatch):
+    seen = {}
+
+    class Ok:
+        status = 202
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def fake(req, timeout=30):
+        seen.update(json.loads(req.data))
+        return Ok()
+    monkeypatch.setenv("MAIL_WEBHOOK_URL", "https://example.invalid/flow")
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    adops_mail.send(["adops@x"], "s", "t", cc=["am@x", "revops@x"])
+    assert seen["to"] == ["adops@x"] and seen["cc"] == ["am@x", "revops@x"]

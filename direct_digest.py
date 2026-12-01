@@ -19,7 +19,8 @@ sends; later runs that day are quiet (``direct_digest_log``). The 09:00 run
 sends even if yesterday's GAM data hasn't landed, and says how old it is.
 
 Env: DATABASE_URL; MAIL_WEBHOOK_URL (adops@ flow) or AGENTMAIL_API_KEY +
-AGENTMAIL_INBOX_ID; DIRECT_DIGEST_TO (comma list; default Roger only).
+AGENTMAIL_INBOX_ID; DIRECT_DIGEST_TO / DIRECT_DIGEST_CC (comma lists; To defaults to
+Roger only).
 
   python direct_digest.py --dry-run      # print the email, send nothing
   python direct_digest.py --html out.html --dry-run
@@ -206,6 +207,37 @@ def _gam_date(v, with_time: bool = False) -> str | None:
     return f"{out} {v.hour:02d}:{v.minute:02d}" if with_time else out
 
 
+def _tree(node):
+    """GAM custom targeting (zeep objects) → plain dict for dashboard_logic."""
+    if node is None:
+        return None
+    if getattr(node, "keyId", None) is not None:
+        return {"key": node.keyId, "op": str(node.operator), "vals": list(node.valueIds or [])}
+    return {"logic": str(getattr(node, "logicalOperator", "AND")),
+            "children": [_tree(c) for c in (getattr(node, "children", None) or [])]}
+
+
+def _dv_keys(client) -> dict | None:
+    """DV's pre-bid keys in GAM: ids (DV Invalid Traffic Avoidance, values 0/1)
+    and vlp (DV Viewability Level Prediction, values 0-10). None if missing."""
+    ct = client.GetService("CustomTargetingService", version=GAM_V)
+    try:
+        keys = {k.name: k.id for k in _gam_all(ct, "getCustomTargetingKeysByStatement", "name IN ('ids', 'vlp')")}
+        if "ids" not in keys:
+            return None
+        out = {"ids": keys["ids"], "vlp": keys.get("vlp"), "vlp_names": {}}
+        for k in keys.values():
+            for v in _gam_all(ct, "getCustomTargetingValuesByStatement", f"customTargetingKeyId = {k}"):
+                if k == keys["ids"]:
+                    out[f"ids_{v.name}"] = v.id
+                else:
+                    out["vlp_names"][str(v.id)] = str(v.name)
+        return out if "ids_1" in out else None
+    except Exception as exc:  # noqa: BLE001 — the DV checks are skipped, nothing else
+        log.warning("DV targeting keys unavailable: %s", str(exc)[:200])
+        return None
+
+
 def gam_checks(line_ids: list[str]) -> dict[str, dict]:
     """{line_item_id: {placeholders, licas, video, skip_inventory_check,
     forecast}} from GAM for these lines. Read-only."""
@@ -218,6 +250,7 @@ def gam_checks(line_ids: list[str]) -> dict[str, dict]:
     fc_svc = client.GetService("ForecastService", version=GAM_V)
     ids = [int(x) for x in line_ids]
     out: dict[str, dict] = {}
+    dv = _dv_keys(client)
     for i in range(0, len(ids), 300):
         chunk = ",".join(map(str, ids[i:i + 300]))
         for li in _gam_all(li_svc, "getLineItemsByStatement", f"id IN ({chunk})"):
@@ -239,6 +272,10 @@ def gam_checks(line_ids: list[str]) -> dict[str, dict]:
                 "targeting_hash": hashlib.sha1(str(getattr(li, "targeting", "")).encode()).hexdigest()[:12],
                 "modified": _gam_date(getattr(li, "lastModifiedDateTime", None), with_time=True),
             }
+            if dv:
+                tree = _tree(getattr(getattr(li, "targeting", None), "customTargeting", None))
+                out[str(li.id)]["ivt_avoidance"] = dl.ids_excluded(tree, dv["ids"], dv["ids_1"], dv.get("ids_0"))
+                out[str(li.id)]["vlp_floor"] = dl.vlp_floor(tree, dv["vlp"], dv["vlp_names"]) if dv.get("vlp") else None
     # LICAs in small batches, retried: GAM answers a long lineItemId IN (...)
     # with a bare SERVER_ERROR now and then.
     for i in range(0, len(ids), 25):
@@ -671,23 +708,24 @@ def already_sent(engine, today: date) -> bool:
         return False
 
 
-def send(to: list[str], subj: str, text: str, html_body: str) -> None:
+def send(to: list[str], subj: str, text: str, html_body: str, cc: list[str] | None = None) -> None:
     import adops_mail
     if adops_mail.configured():
         try:
-            adops_mail.send(to, subj, text, html_body=html_body)
-            log.info("Sent to %s via the AdOps mail flow (from adops@)", to)
+            adops_mail.send(to, subj, text, html_body=html_body, cc=cc)
+            log.info("Sent to %s (cc %s) via the AdOps mail flow (from adops@)", to, cc or "—")
             return
         except Exception as exc:  # noqa: BLE001 — fall back to agentmail
             log.warning("AdOps mail flow failed (%s) — falling back to agentmail", exc)
     req = urllib.request.Request(
         f"https://api.agentmail.to/v0/inboxes/{os.environ['AGENTMAIL_INBOX_ID']}/messages/send",
-        data=json.dumps({"to": to, "subject": subj, "text": text, "html": html_body}).encode(),
+        data=json.dumps({"to": to, **({"cc": cc} if cc else {}), "subject": subj, "text": text,
+                         "html": html_body}).encode(),
         headers={"Authorization": f"Bearer {os.environ['AGENTMAIL_API_KEY']}",
                  "Content-Type": "application/json"}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
-            log.info("Sent to %s via agentmail: %s", to, r.status)
+            log.info("Sent to %s (cc %s) via agentmail: %s", to, cc or "—", r.status)
     except urllib.error.HTTPError as exc:
         raise RuntimeError(f"agentmail send failed: HTTP {exc.code}") from exc
 
@@ -764,11 +802,12 @@ def main(argv=None) -> int:
         log.info("--dry-run: not sending")
         return 0
     to = [x.strip() for x in (os.environ.get("DIRECT_DIGEST_TO") or DEFAULT_TO).split(",") if x.strip()]
+    cc = [x.strip() for x in (os.environ.get("DIRECT_DIGEST_CC") or "").split(",") if x.strip()]
     if not a.force and not claim(engine, today):
         log.info("Another run already sent today's digest")
         return 0
     try:
-        send(to, subj, text, body)
+        send(to, subj, text, body, cc)
     except Exception:
         if not a.force:
             release(engine, today)

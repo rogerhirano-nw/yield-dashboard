@@ -288,3 +288,55 @@ def test_describe_change_names_who_and_when():
         "Changed in GAM by Jen K (Mon 4:12 PM): settings this email doesn't track"
     assert dl.describe_change(["goal 1M → 2M"], None) == "Changed in GAM since last run: goal 1M → 2M"
     assert dl.describe_change([], None) is None
+
+
+# ── DV pre-bid targeting: ids ≠ 1 for IVT, vlp for viewability ──────────
+IDS, ONE, ZERO, VLP = 14480863, 449117724389, 449117724383, 14515947
+VLP_NAMES = {"70": "7", "80": "8", "90": "9", "100": "10"}
+
+
+def leaf(key, op, *vals):
+    return {"key": key, "op": op, "vals": list(vals)}
+
+
+def test_ids_excluded_needs_every_branch():
+    one = {"logic": "OR", "children": [{"logic": "AND", "children": [leaf(IDS, "IS_NOT", ONE), leaf(1, "IS", 5)]}]}
+    assert dl.ids_excluded(one, IDS, ONE, ZERO)
+    two = {"logic": "OR", "children": [one["children"][0], {"logic": "AND", "children": [leaf(1, "IS", 6)]}]}
+    assert not dl.ids_excluded(two, IDS, ONE, ZERO)          # the second branch serves IVT
+    assert dl.ids_excluded({"logic": "AND", "children": [leaf(IDS, "IS", ZERO)]}, IDS, ONE, ZERO)
+    assert not dl.ids_excluded(None, IDS, ONE, ZERO)
+
+
+def test_vlp_floor():
+    t = {"logic": "OR", "children": [{"logic": "AND", "children": [leaf(VLP, "IS", "80", "90", "100")]},
+                                     {"logic": "AND", "children": [leaf(VLP, "IS", "70", "80")]}]}
+    assert dl.vlp_floor(t, VLP, VLP_NAMES) == 7
+    t["children"].append({"logic": "AND", "children": [leaf(1, "IS", 5)]})
+    assert dl.vlp_floor(t, VLP, VLP_NAMES) is None
+    assert dl.vlp_floor(None, VLP, VLP_NAMES) is None
+
+
+def test_ivt_without_ids_targeting_is_a_gam_fix():
+    sivt = dict(sivt=4.2, sivt_band="red", ivt_monitored=50_000)
+    off = by_kind(line(**sivt, gam={"delivery_rate": "EVENLY", "ivt_avoidance": False, "vlp_floor": None}))["ivt"]
+    assert off["section"] == "fix" and off["severity"] == "critical" and "ids ≠ 1" in off["detail"]
+    on = by_kind(line(**sivt, gam={"delivery_rate": "EVENLY", "ivt_avoidance": True, "vlp_floor": None}))["ivt"]
+    assert on["section"] == "quality" and on["severity"] == "watch" and "already on" in on["detail"]
+    unread = by_kind(line(**sivt))["ivt"]
+    assert unread["section"] == "quality" and "couldn't read" in unread["detail"]
+
+
+def test_low_viewability_checks_vlp():
+    drop = dict(viewable_imps_1d=5_000, measurable_imps_1d=10_000, view_prior=72.0)
+    no_vlp = by_kind(line(**drop, gam={"delivery_rate": "EVENLY", "ivt_avoidance": True, "vlp_floor": None}))
+    assert no_vlp["viewability"]["section"] == "fix" and "no DV viewability targeting" in no_vlp["viewability"]["detail"]
+    with_vlp = by_kind(line(**drop, gam={"delivery_rate": "EVENLY", "ivt_avoidance": True, "vlp_floor": 7}))
+    assert with_vlp["viewability"]["section"] == "quality" and "vlp ≥ 7" in with_vlp["viewability"]["detail"]
+
+
+def test_dv_targeting_changes_are_tracked():
+    a = dl.gam_snapshot(gam(ivt_avoidance=False, vlp_floor=None))
+    b = dl.gam_snapshot(gam(ivt_avoidance=True, vlp_floor=7))
+    ch = dl.snapshot_changes(a, b)
+    assert "DV IVT avoidance (ids ≠ 1) off → on" in ch and "DV viewability targeting (vlp ≥) off → 7" in ch
