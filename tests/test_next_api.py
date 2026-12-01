@@ -197,3 +197,9 @@ def test_opensincera_competitor_views(client, sub):
     assert any(f["key"] == "set" for f in d["filters"])          # peer-set picker
     both = client.get(f"/api/tab/opensincera?sub={sub}&f.set=Our+peer+list&f.set=OpenSincera+similar").json()
     assert "empty" not in both
+
+
+def test_user_ids_reads_the_weekly_audit(client, monkeypatch):
+    """No audit table in the fixture → the dated snapshot; the banner says how many modules."""
+    d = client.get("/api/tab/opensincera?sub=ids").json()
+    assert any("OpenSincera vs reality" in a["text"] for a in d["alerts"])

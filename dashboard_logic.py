@@ -2439,18 +2439,21 @@ UID_MODULE_VENDOR.update({"fabrickId": "TransUnion", "fabrick": "TransUnion",
                           "criteoId": "Criteo", "merkleId": "Merkle", "amx": "AMX"})
 
 
-def our_uid_status(name) -> str | None:
+def our_uid_status(name, setup: dict[str, bool] | None = None) -> str | None:
     """'sent' / 'configured' if our Prebid runs this user-ID module, or this
-    company's module (by NEWSWEEK_UID_SETUP); None otherwise."""
+    company's module; None otherwise. ``setup`` is {module: sent} from the
+    latest weekly audit (uid_setup_from_audit), else the NEWSWEEK_UID_SETUP
+    snapshot."""
+    setup = setup or NEWSWEEK_UID_SETUP
     key = _uid_key(name)
-    for mod, sent in NEWSWEEK_UID_SETUP.items():      # the module itself wins
+    for mod, sent in setup.items():      # the module itself wins
         if key == _uid_key(mod):
             return "sent" if sent else "configured"
     if isinstance(name, str) and _UID_RE.match(name.strip()):   # a Prebid module we don't run
         return None
     vendor = _squash(name)                             # a company / provider name
     best = None
-    for mod, sent in NEWSWEEK_UID_SETUP.items():
+    for mod, sent in setup.items():
         mv = _squash(uid_module_vendor(mod) or "")
         if mv and (mv == vendor or (len(vendor) >= 4 and vendor in mv)):
             if sent:
@@ -2461,3 +2464,57 @@ def our_uid_status(name) -> str | None:
 
 def our_uid_label(status) -> str:
     return {"sent": "✓ Configured · sent", "configured": "✓ Configured"}.get(status or "", "—")
+
+
+# ── Weekly user-ID audit (scripts/uid_audit.py → newsweek_uid_audit) ─────
+# EID source (the "source" Prebid puts on bid requests) → the user-ID module
+# that produces it. newsweek.com itself is the publisher-provided ID.
+EID_SOURCE_MODULE = {
+    "pubcid.org": "sharedId", "adserver.org": "unifiedId", "crwdcntrl.net": "lotamePanoramaId",
+    "criteo.com": "criteo", "teads.com": "teadsId", "newsweek.com": "pubProvidedId",
+    "liveramp.com": "identityLink", "uidapi.com": "uid2", "google.com": "pairId",
+    "liveintent.com": "liveIntentId", "neustar.biz": "fabrickId", "merkleinc.com": "merkleId",
+    "amxdt.net": "amxId", "id5-sync.com": "id5Id", "33across.com": "33acrossId", "yahoo.com": "connectId",
+    "quantcast.com": "quantcastId",
+}
+
+
+def uid_audit_rows(loads: list[dict], run_at: str) -> list[dict]:
+    """Per-module rows for one audit run from the per-load page dumps.
+
+    Each load dict: {"configured": [module names], "eid_sources": [sources on
+    bid requests], "bidders": {source: [bidders]}}. A module is *configured* if
+    any Prebid build lists it, *sent* if its EID was on bid requests in any
+    load; ``loads_sent`` counts the loads it was sent in."""
+    n = len(loads)
+    configured: set[str] = set()
+    sent: dict[str, int] = {}
+    bidders: dict[str, set[str]] = {}
+    for ld in loads:
+        configured.update(x for x in ld.get("configured", []) if x)
+        mods_this = set()
+        for src in ld.get("eid_sources", []):
+            mod = EID_SOURCE_MODULE.get(str(src).lower(), f"eid:{src}")
+            mods_this.add(mod)
+            bidders.setdefault(mod, set()).update((ld.get("bidders") or {}).get(src, []))
+        for mod in mods_this:
+            sent[mod] = sent.get(mod, 0) + 1
+    rows = []
+    for mod in sorted(configured | set(sent), key=str.lower):
+        rows.append({"run_at": run_at, "module": mod, "company": uid_module_vendor(mod) or "",
+                     "configured": mod in configured, "sent": sent.get(mod, 0) > 0,
+                     "loads_sent": sent.get(mod, 0), "loads": n, "bidders_sent": len(bidders.get(mod, ()))})
+    return rows
+
+
+def uid_setup_from_audit(df) -> tuple[str, dict[str, bool]] | None:
+    """(audit date, {module: sent}) from the latest run in newsweek_uid_audit,
+    configured modules only; None when the table is empty or unreadable."""
+    if df is None or getattr(df, "empty", True) or not {"run_at", "module", "configured", "sent"} <= set(df.columns):
+        return None
+    last = df[df["run_at"].astype(str) == str(df["run_at"].astype(str).max())]
+    conf = last[last["configured"].map(lambda x: str(x).lower() in ("true", "1", "t"))]
+    if conf.empty:
+        return None
+    setup = {str(m): str(s).lower() in ("true", "1", "t") for m, s in zip(conf["module"], conf["sent"])}
+    return str(last["run_at"].iloc[0])[:10], setup
