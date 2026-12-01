@@ -323,6 +323,10 @@ def test_ivt_without_ids_targeting_is_a_gam_fix():
     assert off["section"] == "fix" and off["severity"] == "critical" and "ids ≠ 1" in off["detail"]
     on = by_kind(line(**sivt, gam={"delivery_rate": "EVENLY", "ivt_avoidance": True, "vlp_floor": None}))["ivt"]
     assert on["section"] == "quality" and on["severity"] == "watch" and "already on" in on["detail"]
+    # ids doesn't apply to Apple News: no GAM fix, no "already on" note
+    an = by_kind(line(**sivt, ad_format="Apple News",
+                      gam={"delivery_rate": "EVENLY", "ivt_avoidance": False, "vlp_floor": None}))["ivt"]
+    assert an["section"] == "quality" and "ids" not in an["detail"]
     unread = by_kind(line(**sivt))["ivt"]
     assert unread["section"] == "quality" and "couldn't read" in unread["detail"]
 

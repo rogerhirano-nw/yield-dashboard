@@ -1586,6 +1586,8 @@ DIGEST_DEFAULTS = {
     "view_skip_formats": ["Interstitial", "Apple News"],
     "ivt_min_monitored": 1000,         # DV ads behind the latest SIVT share
     "ivt_critical_pct": 10.0,          # SIVT is a DV/seller conversation; only extreme is Act today
+    # DV's pre-bid keys (ids, vlp) don't apply to Apple News (Roger, 2026-12-01).
+    "dv_targeting_skip_formats": ["Apple News"],
     "gam_window_days": 7,              # creatives / forecast / ASAP: lines starting within this
     "forecast_flag_pct": 90.0,         # GAM forecast swings 10-20 pts early in a flight
     "forecast_late_pct": 95.0,         # ... but in the last N days a shortfall is a makegood
@@ -1760,6 +1762,7 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
     # every branch; "vlp_floor" — lowest DV Viewability Level Prediction
     # (vlp, 0-10) it requires, None = not targeted. Absent = not read.
     dv_read = "ivt_avoidance" in gam
+    dv_applies = str(row.get("ad_format") or "") not in r["dv_targeting_skip_formats"]
 
     # Not set to deliver: running, or starting today/tomorrow, but GAM's
     # status says it can't serve.
@@ -1903,14 +1906,15 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
     mon = _num(row.get("ivt_monitored"))
     if (in_flight and row.get("sivt_band") == "red" and not math.isnan(s)
             and (math.isnan(mon) or mon >= r["ivt_min_monitored"])):
-        if dv_read and not gam.get("ivt_avoidance"):
+        if dv_read and dv_applies and not gam.get("ivt_avoidance"):
             # The one IVT problem ops can fix in GAM: DV's avoidance key is off.
             add("ivt", "critical", f"Sophisticated invalid traffic {s:.1f}% and the line doesn't target "
                 "ids ≠ 1 (DV Invalid Traffic Avoidance)", value=f"{s:.1f}%", sub="SIVT",
                 detail="SIVT (DoubleVerify) · the line doesn't target ids ≠ 1 (DV Invalid Traffic Avoidance) "
                        "— add it in GAM", section="fix")
         else:
-            on = (" · DV IVT avoidance (ids ≠ 1) already on — raise with DoubleVerify / the seller"
+            on = ("" if not dv_applies else
+                  " · DV IVT avoidance (ids ≠ 1) already on — raise with DoubleVerify / the seller"
                   if dv_read else " · couldn't read the line's DV targeting")
             add("ivt", "critical" if s >= r["ivt_critical_pct"] else "watch",
                 f"Sophisticated invalid traffic {s:.1f}% (DoubleVerify)" + on.replace(" · ", "; "),
