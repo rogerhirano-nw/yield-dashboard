@@ -64,4 +64,5 @@ jobs:
           MAIL_WEBHOOK_URL:   ${{ secrets.MAIL_WEBHOOK_URL }}  # sends as adops@ (agentmail = fallback)
           AGENTMAIL_API_KEY:  ${{ secrets.AGENTMAIL_API_KEY }}
           AGENTMAIL_INBOX_ID: ${{ secrets.AGENTMAIL_INBOX_ID }}
+          GAM_NETWORK_ID:     ${{ secrets.GAM_NETWORK_ID }}
           DIRECT_DIGEST_TO:   ${{ inputs.to || vars.DIRECT_DIGEST_TO }}

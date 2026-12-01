@@ -144,7 +144,10 @@ def test_subject_and_rendering():
     assert "ACT TODAY" in text and "WATCH" in text and text.index("Jeep") < text.index("Cartier")
     assert "No impressions for 2 days" in text
     page = dd.render_html(found, 40, DAY, DAY + timedelta(days=1), "21809957681")
-    assert "line_item_id=1" in page and "Act today" in page
+    assert "Act today" in page
+    gam = "https://admanager.google.com/21809957681#delivery/line_item/detail/line_item_id=1"
+    assert page.count(f'href="{gam}"') == 2  # the name and the "Open in GAM" button
+    assert "Open in GAM" in page
     stale = dd.render_text(found, 40, DAY - timedelta(days=1), DAY + timedelta(days=1), "")
     assert "hasn't landed" in stale
 

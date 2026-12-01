@@ -83,7 +83,7 @@ dashboard settings):
 | Ahead of pace | pacing over 125% | Watch |
 
 Sponsorships and lines without an impression goal are never graded on pace.
-Within a section, Act-today items come first, then by undelivered dollars.
+The email lists each line once, under **Act today** (any critical issue) or **Watch**, with an **Open in GAM** button to the line item (network id from secret `GAM_NETWORK_ID`, else the dashboard setting, else 22541732127 — the same link as the dashboard drawer). Within a group, lines sort by their worst issue, then by undelivered dollars.
 
 **Schedule and one-a-day:** Logic App `la-sched-yield-direct-digest` at 07:15
 and 10:15 ET. A run claims the day in `direct_digest_log` (day PK) before

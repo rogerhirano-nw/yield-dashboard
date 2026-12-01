@@ -53,6 +53,7 @@ DASHBOARD_URL = os.environ.get("DASHBOARD_URL") or "https://adops.azurewebsites.
 # yesterday's GAM data is missing (and say so).
 FINAL_HOUR_ET = int(os.environ.get("DIRECT_DIGEST_FINAL_HOUR_ET") or 10)
 TABLES = ("gam_campaigns", "dv_attention", "dv_ivt", "dashboard_settings")
+GAM_NETWORK_ID = "22541732127"  # Newsweek's GAM network; secret GAM_NETWORK_ID wins
 SEVERITY = {"critical": "Act today", "watch": "Watch"}
 
 
@@ -181,6 +182,15 @@ def counts(found: list[dict]) -> list[tuple[str, int]]:
             if (n := sum(any(i["kind"] == kind for i in f["issues"]) for f in found))]
 
 
+def _button(url: str) -> str:
+    """Outlook-safe ("bulletproof") button: a filled table cell around the link."""
+    return ('<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="right"><tr>'
+            f'<td bgcolor="{C["card"]}" style="background:{C["card"]};border:1px solid {C["text"]};border-radius:4px">'
+            f'<a href="{html.escape(url)}" target="_blank" style="display:inline-block;padding:6px 11px;'
+            f'font-family:{SANS};font-size:12px;font-weight:bold;line-height:14px;color:{C["text"]};'
+            'text-decoration:none;white-space:nowrap">Open in GAM&nbsp;&rarr;</a></td></tr></table>')
+
+
 def render_text(found, checked, day, today, network) -> str:
     out = [f"Direct campaigns — data through {day:%A %b} {day.day}",
            f"{len(found)} of {checked} Direct line items need a look."]
@@ -198,7 +208,7 @@ def render_text(found, checked, day, today, network) -> str:
                 out.append(f"   - {i['text']}")
             url = _gam_url(row, network)
             if url:
-                out.append(f"     {url}")
+                out.append(f"     Open in GAM: {url}")
             out.append("")
     out += [f"Dashboard: {DASHBOARD_URL}"]
     return "\n".join(out).rstrip() + "\n"
@@ -263,8 +273,12 @@ def render_html(found, checked, day, today, network) -> str:
             if url:
                 name = f'<a href="{e(url)}" style="color:{C["text"]};text-decoration:none">{name}</a>'
             p.append(f'<tr><td style="padding:12px 0 10px;border-bottom:1px solid {C["border"]}">'
-                     f'<div style="{t}font-size:15px;font-weight:bold;line-height:20px">{name}</div>'
-                     f'<div style="{t}font-size:12px;color:{C["muted"]};padding:1px 0 6px">{e(_meta(row))}</div>'
+                     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
+                     f'<td valign="top"><div style="{t}font-size:15px;font-weight:bold;line-height:20px">{name}</div>'
+                     f'<div style="{t}font-size:12px;color:{C["muted"]};padding:1px 0 6px">{e(_meta(row))}</div></td>'
+                     + (f'<td valign="top" align="right" width="120" style="padding:0 0 0 8px">{_button(url)}</td>'
+                        if url else "") +
+                     '</tr></table>'
                      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">')
             for i in f["issues"]:
                 crit = i["severity"] == "critical"
@@ -376,7 +390,7 @@ def main(argv=None) -> int:
         return 0
 
     found, checked = collect(df, day, cfg)
-    network = str(cfg.get("gam_network_id") or os.environ.get("GAM_NETWORK_CODE") or "")
+    network = str(cfg.get("gam_network_id") or os.environ.get("GAM_NETWORK_ID") or GAM_NETWORK_ID)
     subj = subject(found, day)
     text = render_text(found, checked, day, today, network)
     body = render_html(found, checked, day, today, network)
