@@ -296,116 +296,105 @@ def gam_weights(year: int, through: int):
     return {m: tuple(v) for m, v in w.items()}, df
 
 
-_NAVY, _GREY, _BAND = "1F3864", "D9D9D9", "F2F2F2"
+GA_TEMPLATE = REPO / "templates" / "tag_dv_ga_template.xlsx"
+GAM_TEMPLATE = REPO / "templates" / "tag_dv_gam_template.xlsx"
+TEMPLATE_YEAR = 2026          # the year the two workbook templates were saved with
+GA_FIRST, GAM_FIRST = 6, 8    # first month row on Y<year> and on the DV-GAM month sheets
 
 
-def _styles():
-    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-    thin = Side(style="thin", color="BFBFBF")
-    return {
-        "title": Font(bold=True, size=13, color=_NAVY),
-        "head_font": Font(bold=True, color="FFFFFF"),
-        "head_fill": PatternFill("solid", fgColor=_NAVY),
-        "sub_fill": PatternFill("solid", fgColor=_GREY),
-        "band_fill": PatternFill("solid", fgColor=_BAND),
-        "bold": Font(bold=True),
-        "border": Border(left=thin, right=thin, top=thin, bottom=thin),
-        "wrap": Alignment(horizontal="center", vertical="center", wrap_text=True),
-    }
+def _swap_year(wb, year: int) -> None:
+    """Rename the template's 2026 sheets and retarget every text cell and formula
+    (the Quarters sheet points at 'inpage display 2026'!…)."""
+    old = str(TEMPLATE_YEAR)
+    for ws in wb.worksheets:
+        if old in ws.title:
+            ws.title = ws.title.replace(old, str(year))
+    if year == TEMPLATE_YEAR:
+        return
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for c in row:
+                if isinstance(c.value, str) and old in c.value:
+                    c.value = c.value.replace(old, str(year))
 
 
-def _sheet(ws, title: str, heads: list[str], widths: list[int], st) -> None:
-    ws["A1"] = title
-    ws["A1"].font = st["title"]
-    ws.row_dimensions[3].height = 32
-    for i, (h, w) in enumerate(zip(heads, widths), start=1):
-        c = ws.cell(row=3, column=i, value=h)
-        c.font, c.fill, c.alignment, c.border = st["head_font"], st["head_fill"], st["wrap"], st["border"]
-        ws.column_dimensions[c.column_letter].width = w
-    ws.freeze_panes = "B4"
+def _keep_merged_cells(wb) -> None:
+    """openpyxl drops the blank inner cells of a merged range (e.g. A7 inside the
+    Q1 block A6:A8) when it saves. Excel places cells by address so it doesn't
+    mind, but Mac Quick Look / Outlook previews then shift the row left. Give each
+    inner cell the top-left cell's style so it is written like the original."""
+    from copy import copy
+
+    from openpyxl.cell.cell import MergedCell
+    for ws in wb.worksheets:
+        for rng in ws.merged_cells.ranges:
+            top = ws.cell(rng.min_row, rng.min_col)
+            for row in ws.iter_rows(min_row=rng.min_row, max_row=rng.max_row,
+                                    min_col=rng.min_col, max_col=rng.max_col):
+                for c in row:
+                    if isinstance(c, MergedCell) and not c.has_style:
+                        c._style = copy(top._style)
 
 
-def _row(ws, r: int, vals: list, fmts: list[str], st, fill=None, bold=False) -> None:
-    for i, (v, f) in enumerate(zip(vals, fmts), start=1):
-        c = ws.cell(row=r, column=i, value=v)
-        c.number_format, c.border = f, st["border"]
-        if fill is not None:
-            c.fill = fill
-        if bold:
-            c.font = st["bold"]
+def write_workbooks(df, rows: dict[int, dict], out: Path, year: int, through: int) -> tuple[Path, Path]:
+    """The two TAG workbooks, filled into copies of the files AdOps keeps on
+    SharePoint (templates/tag_dv_ga_template.xlsx, tag_dv_gam_template.xlsx), so
+    every colour, number format, merged cell and formula is theirs:
 
+    - ``DV-GA_discrepancy_<year>.xlsx`` (sheet ``Y<year>``): GA4 pageviews and DV
+      pre-bid per month; discrepancies are the template's formulas.
+    - ``DV-GAM_discrepancy_report.xlsx`` (``inpage display <year>``,
+      ``instream video <year>``, ``Quarters``): GAM columns from the GAM pull, DV
+      post-bid impressions and SIVT from ``tag_ivt_months``.
 
-def write_workbooks(df, rows: dict[int, dict], path: Path, year: int, through: int) -> None:
-    """The two TAG workbooks as one file, one sheet per original sheet, laid out
-    as docs/tag_ivt_monitoring_report.md describes: DV-GA (`Y<year>`) and
-    DV-GAM (`inpage display <year>`, `instream video <year>`). GAM columns come
-    from the GAM pull, the rest from `tag_ivt_months`; discrepancies are live
-    formulas, so a value typed in later recalculates."""
-    import calendar as cal
+    Only input cells are written; a month without data is left blank."""
+    from datetime import datetime as _dt
 
     import pandas as pd
-    from openpyxl import Workbook
+    from openpyxl import load_workbook
+    from openpyxl.workbook.properties import CalcProperties
     import tag_ivt_gam_pull as tg
-    st = _styles()
-    INT, PCT = "#,##0", "0.00%"
-    wb = Workbook()
 
     # ── DV-GA: pre-bid, GA4 pageviews vs DV pre-bid requests ──
-    ws = wb.active
-    ws.title = f"Y{year}"
-    _sheet(ws, "Prebid - DV vs GA Page views",
-           ["Month of Year", "Platform", "Pageviews", "Prebid Reqs", "Discrepancy"], [16, 12, 18, 18, 14], st)
-    r, q_rows = 4, []
-    for q in range(4):
-        first = r
-        for m in range(q * 3 + 1, q * 3 + 4):
-            if m > through:
-                continue
-            d = rows.get(m, {})
-            _row(ws, r, [f"{year}{m:02d}", "web", d.get("ga4_pageviews"), d.get("dv_prebid"),
-                         f'=IF(OR(C{r}="",D{r}="",C{r}=0),"",(C{r}-D{r})/C{r})'],
-                 ["@", "@", INT, INT, PCT], st)
-            r += 1
-        if r > first:
-            _row(ws, r, [f"Q{q + 1}", "", f"=SUM(C{first}:C{r - 1})", f"=SUM(D{first}:D{r - 1})",
-                         f'=IF(C{r}=0,"",(C{r}-D{r})/C{r})'], ["@", "@", INT, INT, PCT], st,
-                 fill=st["band_fill"], bold=True)
-            q_rows.append(r)
-            r += 1
-    if q_rows:
-        _row(ws, r, ["Totals", "", "=" + "+".join(f"C{x}" for x in q_rows),
-                     "=" + "+".join(f"D{x}" for x in q_rows), f'=IF(C{r}=0,"",(C{r}-D{r})/C{r})'],
-             ["@", "@", INT, INT, PCT], st, fill=st["sub_fill"], bold=True)
+    wb = load_workbook(GA_TEMPLATE)
+    _swap_year(wb, year)
+    ws = wb[f"Y{year}"]
+    for m in range(1, 13):
+        r, d = GA_FIRST + m - 1, rows.get(m, {})
+        ws.cell(r, 2).value = int(f"{year}{m:02d}")
+        ws.cell(r, 4).value = d.get("ga4_pageviews")
+        ws.cell(r, 5).value = d.get("dv_prebid")
+    _keep_merged_cells(wb)
+    wb.calculation = CalcProperties(fullCalcOnLoad=True)   # Excel recomputes the formulas on open
+    ga = out / f"DV-GA_discrepancy_{year}.xlsx"
+    wb.save(ga)
 
     # ── DV-GAM: post-bid, GAM impressions vs DV measured, + SIVT ──
-    for sheet, unit, total, dv_col, sivt_col in (
-            ("inpage display", tg.AD_UNITS["display"], "GAM Total code served count", "dv_display_imps", "sivt_display"),
-            ("instream video", tg.AD_UNITS["video"], "GAM gross impressions", "dv_video_imps", "sivt_video")):
-        ws = wb.create_sheet(f"{sheet} {year}")
-        _sheet(ws, f"DV-GAM discrepancy · {sheet} {year} (ad unit {unit})",
-               ["Month and year", "Ad Exchange", "Open Bidding", "PMP – PA", "Ad server", "PMP – PD+PG",
-                total, "total DV gross impressions – post-bid", "DV-GAM discrepancy", "SIVT Rate"],
-               [16, 16, 16, 14, 16, 16, 20, 22, 14, 12], st)
-        part = df[df["ad_unit"] == unit].copy()
-        part["m"] = pd.to_datetime(part["month"]).dt.month
-        by_m = {int(x["m"]): x for x in part.to_dict("records")}
-        r = 4
-        for m in range(1, through + 1):
-            g, d = by_m.get(m), rows.get(m, {})
-            gv = [g["ad_exchange"], g["open_bidding"], g["pmp_pa"], g["ad_server"], g["pmp_pd_pg"]] if g else [None] * 5
-            tot = (f"=B{r}+D{r}+E{r}" if sheet == "instream video" else (g["gam_total"] if g else None))
-            _row(ws, r, [f"{cal.month_abbr[m]} {year}", *gv, tot, d.get(dv_col),
-                         f'=IF(OR(H{r}="",G{r}="",G{r}=0),"",1-H{r}/G{r})', d.get(sivt_col)],
-                 ["@", INT, INT, INT, INT, INT, INT, INT, PCT, PCT], st,
-                 fill=st["band_fill"] if m % 2 == 0 else None)
-            r += 1
-        if r > 4:
-            _row(ws, r, ["Totals", *[f"=SUM({c}4:{c}{r - 1})" for c in "BCDEFGH"],
-                         f'=IF(OR(H{r}=0,G{r}=0),"",1-H{r}/G{r})', ""],
-                 ["@", INT, INT, INT, INT, INT, INT, INT, PCT, PCT], st, fill=st["sub_fill"], bold=True)
-    from openpyxl.workbook.properties import CalcProperties
-    wb.calculation = CalcProperties(fullCalcOnLoad=True)  # no cached values: Excel computes on open
-    wb.save(path)
+    wb = load_workbook(GAM_TEMPLATE)
+    _swap_year(wb, year)
+    for sheet, unit, dv_col, sivt_col in (
+            ("inpage display", tg.AD_UNITS["display"], "dv_display_imps", "sivt_display"),
+            ("instream video", tg.AD_UNITS["video"], "dv_video_imps", "sivt_video")):
+        ws = wb[f"{sheet} {year}"]
+        part = df[df["ad_unit"] == unit].copy() if df is not None and len(df) else pd.DataFrame()
+        by_m = {}
+        if len(part):
+            part["m"] = pd.to_datetime(part["month"]).dt.month
+            by_m = {int(x["m"]): x for x in part.to_dict("records")}
+        for m in range(1, 13):
+            r, g, d = GAM_FIRST + m - 1, by_m.get(m) if m <= through else None, rows.get(m, {})
+            ws.cell(r, 1).value = _dt(year, m, 1)
+            for col, key in ((2, "ad_exchange"), (3, "open_bidding"), (4, "pmp_pa"), (5, "ad_server"), (6, "pmp_pd_pg")):
+                ws.cell(r, col).value = int(g[key]) if g is not None else None
+            if sheet == "inpage display":           # video's G is the template's formula
+                ws.cell(r, 7).value = int(g["gam_total"]) if g is not None else None
+            ws.cell(r, 8).value = d.get(dv_col)
+            ws.cell(r, 10).value = d.get(sivt_col)
+    _keep_merged_cells(wb)
+    wb.calculation = CalcProperties(fullCalcOnLoad=True)
+    gam = out / "DV-GAM_discrepancy_report.xlsx"
+    wb.save(gam)
+    return ga, gam
 
 
 def main() -> int:
@@ -432,7 +421,7 @@ def main() -> int:
     (out / "drive.txt").write_text(drive_note)
     rows = load_rows(e, a.year)
     done = [m for m in rows if complete(rows[m])]
-    weights, gam_xlsx = {}, None
+    weights, books = {}, None
     last_closed = 12 if a.year < today.year else today.month - 1
     if last_closed >= 1 and not a.no_gam:
         # GAM columns for the DV-GAM workbook, through the last closed month —
@@ -440,8 +429,7 @@ def main() -> int:
         # (docs/tag_ivt_monitoring_report.md, step 1); also the SIVT weights.
         weights, gam_df = gam_weights(a.year, last_closed)
         gam_df.to_csv(out / f"tag_ivt_gam_{a.year}.csv", index=False)
-        gam_xlsx = out / f"TAG_IVT_workbooks_{a.year}.xlsx"
-        write_workbooks(gam_df, rows, gam_xlsx, a.year, last_closed)
+        books = write_workbooks(gam_df, rows, out, a.year, last_closed)
     agg = aggregate(rows, weights)
     miss = missing_months(rows, a.year, today)
     deck = out / f"NEWSWEEK_IVT_{a.year}_MONITORING_REPORT.pptx"
@@ -465,16 +453,18 @@ def main() -> int:
                        "file_name": deck.name, "file_bytes": deck.read_bytes(),
                        "summary_md": summary, "note": summary, "status": "ok"})
         print(f"stored {deck.name} (through {through})")
-        if gam_xlsx is not None:
-            cra.store(ce, {"kind": "tag_gam", "order_id": str(a.year), "line_item_id": "",
-                           "order_name": f"TAG IVT workbooks {a.year}",
-                           "advertiser": "DV-GA + DV-GAM workbooks", "campaign": str(a.year),
-                           "start_date": date(a.year, 1, 1),
-                           "end_date": date(a.year, last_closed,
-                                            calendar.monthrange(a.year, last_closed)[1]),
-                           "file_name": gam_xlsx.name, "file_bytes": gam_xlsx.read_bytes(),
-                           "note": f"Jan–{calendar.month_abbr[last_closed]} {a.year}", "status": "ok"})
-            print(f"stored {gam_xlsx.name}")
+        if books is not None:
+            for kind, path, what in (("tag_ga", books[0], "DV-GA workbook (pre-bid)"),
+                                     ("tag_gam", books[1], "DV-GAM workbook (post-bid + SIVT)")):
+                cra.store(ce, {"kind": kind, "order_id": str(a.year), "line_item_id": "",
+                               "order_name": f"TAG IVT {what} {a.year}",
+                               "advertiser": what, "campaign": str(a.year),
+                               "start_date": date(a.year, 1, 1),
+                               "end_date": date(a.year, last_closed,
+                                                calendar.monthrange(a.year, last_closed)[1]),
+                               "file_name": path.name, "file_bytes": path.read_bytes(),
+                               "note": f"Jan–{calendar.month_abbr[last_closed]} {a.year}", "status": "ok"})
+                print(f"stored {path.name}")
     return 0
 
 

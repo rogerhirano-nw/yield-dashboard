@@ -101,8 +101,17 @@ close enough that a 2-decimal rate doesn't move; an entered *SIVT overall*
 already sent. Each January the deck for the new year starts from the same
 template with the year swapped and empty tables.
 
-The workbooks (DV-GA, DV-GAM) are still updated by hand from the steps below;
-the GAM columns pull is on the same tab ("GAM columns only").
+**The two workbooks build themselves too** (since 2026-12-01): each monthly run
+fills copies of the SharePoint files kept in `templates/tag_dv_ga_template.xlsx`
+and `templates/tag_dv_gam_template.xlsx` (same colours, number formats, merged
+cells and formulas, Quarters sheet included) and stores
+`DV-GA_discrepancy_<year>.xlsx` and `DV-GAM_discrepancy_report.xlsx` in Tools →
+TAG IVT. Only input cells are written: GA4 pageviews and DV pre-bid (DV-GA); GAM
+columns from the GAM pull, DV post-bid impressions and SIVT from
+`tag_ivt_months` (DV-GAM). Formulas recalculate when Excel opens the file (a
+Quick Look preview shows them as 0). To change the look, replace a template file;
+keep the cell positions (DV-GA months in rows 6–17, DV-GAM months in rows 8–19).
+The GAM columns pull is on the same tab ("GAM columns only").
 
 The order matters: **GAM → DV → GA4 → workbooks → deck.** Each step below says
 which cells it fills.
