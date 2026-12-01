@@ -1367,3 +1367,27 @@ def test_opensincera_similar_ids():
                        {"domain": "cnn.com", "similar_publishers": json.dumps({"content": [1]})}])
     assert opensincera_similar_ids(df, "newsweek.com") == [75, 72177]
     assert opensincera_similar_ids(df, "nope.com") == [] and opensincera_similar_ids(pd.DataFrame(), "x") == []
+
+
+def test_concat_keep_ints():
+    import pandas as pd
+    from refresh_cache import concat_keep_ints
+    base = pd.DataFrame({"domain": ["newsweek.com"], "reseller_count": [108], "avg_cpu": [21.5]})
+    extra = pd.DataFrame({"domain": ["hngn.com", "x.com"], "reseller_count": [12, None], "avg_cpu": [None, 3.0],
+                          "brand_new_col": [1, 2]})
+    out = concat_keep_ints(base, extra)
+    assert list(out.columns) == ["domain", "reseller_count", "avg_cpu"]        # schema unchanged
+    assert str(out["reseller_count"].dtype) == "Int64"
+    assert out["reseller_count"].tolist()[:2] == [108, 12] and pd.isna(out["reseller_count"].iloc[2])
+    assert "108.0" not in out["reseller_count"].astype(str).tolist()
+
+
+def test_works_with_identity_providers():
+    from dashboard_logic import uid_module_vendor, works_with
+    ours = ["Google", "LiveRamp", "Lotame"]
+    assert uid_module_vendor("identityLinkIdSystem") == "LiveRamp" and uid_module_vendor("pairIdSystem") == "Google"
+    assert works_with("identityLinkIdSystem", ours) and works_with("pairIdSystem", ours)
+    assert works_with("lotamePanoramaIdSystem", ours) and works_with("LiveRamp", ours)
+    assert not works_with("liveIntentIdSystem", ours)          # LiveIntent ≠ LiveRamp
+    assert not works_with("id5IdSystem", ours) and not works_with("uid2IdSystem", ours)
+    assert not works_with("id5IdSystem", []) and not works_with("Google", None)

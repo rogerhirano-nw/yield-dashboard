@@ -88,14 +88,17 @@ def _pulled(*dfs):
     return str(max(vals)) if vals else None
 
 
-def _table(df: pd.DataFrame, cols: list[tuple[str, str, str]], title="", band_col=None, help=None):
-    """``help`` maps a column key to hover text for its header (acronyms, units)."""
+def _table(df: pd.DataFrame, cols: list[tuple[str, str, str]], title="", band_col=None, help=None, hl_col=None):
+    """``help`` maps a column key to hover text for its header (acronyms, units);
+    rows where ``hl_col`` is truthy are highlighted."""
     cols = [c for c in cols if c[0] in df]
-    out = df[[c[0] for c in cols] + ([band_col] if band_col and band_col in df else [])].head(_LIMIT.get())
+    extra = [c for c in (band_col, hl_col) if c and c in df and c not in [k for k, _, _ in cols]]
+    out = df[[c[0] for c in cols] + extra].head(_LIMIT.get())
     help = help or {}
     return {"title": title, "columns": [{"key": k, "label": lab, "fmt": f, **({"help": help[k]} if k in help else {})}
                                         for k, lab, f in cols],
-            "rows": out.to_dict("records"), "total": int(len(df)), "band": band_col}
+            "rows": out.to_dict("records"), "total": int(len(df)), "band": band_col,
+            **({"hl": hl_col} if hl_col and hl_col in df else {})}
 
 
 def _hbar(series: pd.Series, title, fmt="money", highlight=None, help=None):
@@ -361,6 +364,9 @@ OS_HELP = {
     "nw": "Whether OpenSincera detected this vendor on newsweek.com.",
     "category": "OpenSincera's tech-stack category.",
     "vendor": "Vendor as OpenSincera names it; wrappers are shown by product (pbjs = Prebid.js, amz_aps = Amazon APS, owpbjs = PubMatic OpenWrap).",
+    "uid_ours": "✓ = Newsweek already works with this provider: OpenSincera detected it on newsweek.com "
+                "(for a Prebid module: the module's company is one of those providers).",
+    "uid_vendor": "Company behind the Prebid user-ID module, where the module name doesn't say (identityLink = LiveRamp).",
     "uid_peers": "How many of the peers shown pass this identity provider's ID (Newsweek not counted).",
     "dev_avg_ads_to_content_ratio": "A2CR = Ads-to-Content Ratio: share of the page taken by ads. Lower is better.",
     "dev_avg_ad_units_in_view": "Average ad units visible on screen at once.",
@@ -587,10 +593,13 @@ def _user_ids(out, mod, pubs):
     to buyers, and the most used Prebid user-ID (UID) modules ecosystem-wide."""
     out["note"] = ("UID = user ID. Identity providers add an identifier to bid requests so buyers can recognise "
                    "the user without third-party cookies. Per site: OpenSincera's detected identity providers. "
-                   "Ecosystem: Prebid user-ID modules by publishers detected in the last 90 days.")
+                   "Ecosystem: Prebid user-ID modules by publishers detected in the last 90 days. "
+                   "Highlighted = what Newsweek already works with (detected on newsweek.com).")
+    ours: list[str] = []
     if not pubs.empty and "tech_stack" in pubs:
         v, stacks, nwd = _stacks(pubs)
         ids = {d: st.get("identity_providers", []) for d, st in stacks.items()}
+        ours = list(ids.get(nwd, []))
         if any(ids.values()):
             peers = [d for d in ids if d != nwd]
             m = dl.tech_stack_matrix({d: {"identity_providers": x} for d, x in ids.items()}, nwd)
@@ -604,7 +613,13 @@ def _user_ids(out, mod, pubs):
                                        "sub": f"{m[0]['peers']} of {len(peers)} peers"})
                 out["charts"].append(_hbar(pd.Series({r["vendor"]: float(r["peers"]) for r in m}).sort_values(),
                                            f"Identity providers: peers using (of {len(peers)})", fmt="int",
-                                           help=OS_HELP["uid_peers"]))
+                                           highlight=ours, help=OS_HELP["uid_peers"]))
+                vt = pd.DataFrame([{"vendor": r["vendor"], "peers": r["peers"],
+                                    "uid_ours": "✓ We work with" if r["focus"] else "", "_hl": r["focus"]} for r in m])
+                vt = vt.sort_values(["_hl", "peers"], ascending=[False, False])
+                out["tables"].append(_table(vt, [("vendor", "Identity provider", ""), ("uid_ours", "Newsweek", ""),
+                                                 ("peers", "Peers using", "int")],
+                                            title="Identity providers (ours first)", help=OS_HELP, hl_col="_hl"))
             names = dict(zip(v["domain"].astype(str), v.get("name", v["domain"]).astype(str)))
             rows = [{"name": names.get(d, d), "domain": d, "uid_count": len(x), "uid_list": ", ".join(x)} for d, x in ids.items()]
             out["tables"].append(_table(pd.DataFrame(rows), [("name", "Publisher", ""), ("domain", "Domain", ""),
@@ -614,19 +629,25 @@ def _user_ids(out, mod, pubs):
         u = mod[[dl.is_user_id_module(n, c) for n, c in zip(mod["module_name"], mod.get("module_category", [None] * len(mod)))]].copy()
         if len(u):
             u["uid_module"] = u["module_name"].map(dl.uid_label)
+            u["uid_vendor"] = u["module_name"].map(lambda n: dl.uid_module_vendor(n) or "")
             u["uid_pubs"] = pd.to_numeric(u.get("detected_count"), errors="coerce")
+            u["_hl"] = [dl.works_with(n, ours) for n in u["module_name"]]
+            u["uid_ours"] = u["_hl"].map({True: "✓ We work with", False: ""})
             u = u.sort_values("uid_pubs", ascending=False)
             top = u.dropna(subset=["uid_pubs"])
             if len(top):
                 out["metrics"].append({"label": "Most used UID module (market)", "value": str(top.iloc[0]["uid_module"]),
                                        "fmt": "text", "sub": f"{int(top.iloc[0]['uid_pubs']):,} publishers",
                                        "help": OS_HELP["uid_module"]})
-                out["charts"].append(_hbar(top.head(20).set_index("uid_module")["uid_pubs"].astype(float).sort_values(),
+                t20 = top.head(20)
+                out["charts"].append(_hbar(t20.set_index("uid_module")["uid_pubs"].astype(float).sort_values(),
                                            "Most used Prebid user-ID modules, ecosystem-wide", fmt="int",
+                                           highlight=t20.loc[t20["_hl"], "uid_module"].astype(str).tolist(),
                                            help=OS_HELP["uid_pubs"]))
-            out["tables"].append(_table(u, [("uid_module", "UID module", ""), ("module_name", "Prebid module", ""),
+            out["tables"].append(_table(u, [("uid_module", "UID module", ""), ("uid_vendor", "Company", ""),
+                                            ("uid_ours", "Newsweek", ""), ("module_name", "Prebid module", ""),
                                             ("uid_pubs", "Publishers (90d)", "int")],
-                                        title="All Prebid user-ID modules (ecosystem)", help=OS_HELP))
+                                        title="All Prebid user-ID modules (ecosystem)", help=OS_HELP, hl_col="_hl"))
     if not out["charts"] and not out["tables"]:
         out["tables"].append({"title": "", "columns": [], "rows": [], "total": 0,
                               "note": "No user-ID data from OpenSincera yet."})
