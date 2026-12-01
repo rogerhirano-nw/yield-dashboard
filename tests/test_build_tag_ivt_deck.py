@@ -67,3 +67,27 @@ def test_fill_deck(tmp_path):
     bt.fill_deck(bt.aggregate({}, {}), 2027, out2)
     t2 = [sh.text_frame.text for s in Presentation(str(out2)).slides for sh in s.shapes if sh.has_text_frame]
     assert any("Newsweek IVT 2027 Monitoring Report" in t for t in t2)
+
+
+def test_write_workbooks_fills_the_sharepoint_templates(tmp_path):
+    pytest.importorskip("openpyxl")
+    import pandas as pd
+    from openpyxl import load_workbook
+    rows = _seed_rows()
+    gam = pd.DataFrame([{"ad_unit": "newsweek", "month": "2027-01", "ad_exchange": 10, "open_bidding": 2,
+                         "pmp_pa": 3, "ad_server": 40, "pmp_pd_pg": 5, "gam_total": 60},
+                        {"ad_unit": "vid.newsweek", "month": "2027-01", "ad_exchange": 1, "open_bidding": 0,
+                         "pmp_pa": 0, "ad_server": 4, "pmp_pd_pg": 0, "gam_total": 5}])
+    ga, gm = bt.write_workbooks(gam, {1: rows[1]}, tmp_path, 2027, 1)
+    assert ga.name == "DV-GA_discrepancy_2027.xlsx" and gm.name == "DV-GAM_discrepancy_report.xlsx"
+    ws = load_workbook(ga)["Y2027"]                       # sheet renamed for the year
+    assert ws["B6"].value == 202701 and ws["D6"].value == 88_799_843 and ws["D7"].value is None
+    assert ws["F6"].value.startswith("=IFERROR(")         # the template's formula, untouched
+    assert ws["D6"].font.color.rgb == load_workbook(bt.GA_TEMPLATE)["Y2026"]["D6"].font.color.rgb  # its blue
+    wb = load_workbook(gm)
+    assert wb.sheetnames == ["Quarters", "inpage display 2027", "instream video 2027"]
+    d = wb["inpage display 2027"]
+    assert [d.cell(8, c).value for c in range(2, 9)] == [10, 2, 3, 40, 5, 60, 368_664_647]
+    assert abs(d["J8"].value - 1548738 / 368664647) < 1e-12 and d["B9"].value is None and d["J17"].value is None
+    assert wb["instream video 2027"]["G8"].value.startswith("=IF(COUNT(")   # video total stays a formula
+    assert "'inpage display 2027'!" in wb["Quarters"]["B7"].value          # roll-up retargeted to the new year

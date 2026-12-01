@@ -5,6 +5,15 @@ Chronological record of shipped work. Durable "how it works" detail lives in
 and why" index, keyed by PR. Newest first.
 
 
+
+## 2026-12-01 — TAG IVT: the two SharePoint workbooks, built from their own templates
+
+The monthly TAG run now produces `DV-GA_discrepancy_<year>.xlsx` and
+`DV-GAM_discrepancy_report.xlsx` (two files, as kept on SharePoint) instead of
+one combined `TAG_IVT_workbooks_<year>.xlsx`, filled into copies of AdOps' own
+files (`templates/tag_dv_*_template.xlsx`), so colours, formats and formulas
+match. Both download from Tools → TAG IVT (`campaign_reports` kinds `tag_ga`,
+`tag_gam`).
 ## 2026-12-01 — TAG IVT deck: SIVT corrected (was 10× too low)
 
 The 2026 TAG IVT deck sent through September showed every monthly SIVT rate

@@ -216,7 +216,7 @@ const thisYear = new Date().getFullYear(), thisMonth = new Date().getMonth() + 1
 
 function Tag() {
   const [year, setYear] = useState<number | null>(null);
-  const [d, setD] = useState<{ year: number; years: number[]; months: Record<string, number | string | null>[]; deck: Record<string, string> | null; gam: Record<string, string> | null } | null>(null);
+  const [d, setD] = useState<{ year: number; years: number[]; months: Record<string, number | string | null>[]; deck: Record<string, string> | null; gam: Record<string, string> | null; books?: Record<string, string>[] } | null>(null);
   const [rows, setRows] = useState<Record<string, number | string | null>[]>([]);
   const { msg, setMsg, tick, go } = useDispatch();
   const load = useCallback(() => { fetch(`/api/tools/tag${year ? `?year=${year}` : ""}`).then((r) => r.json()).then((x) => { setD(x); setRows(x.months); }); }, [year]);
@@ -224,11 +224,11 @@ function Tag() {
   if (!d) return null;
   return (
     <section className="tool">
-      <p>The <b>TAG IVT Monitoring Report</b> deck rebuilds itself on the <b>4th of each month</b>. Each closed month needs four numbers: GA4 pageviews, DV pre-bid requests, and DV's display and video SIVT rates. None of them arrives on its own yet: DV pre-bid will once DV's Drive folder is shared with the GAM service account, so type them below. <b>Highlighted cells</b> are missing for a closed month; closed months still missing numbers are emailed to adops@.</p>
+      <p>The <b>TAG IVT Monitoring Report</b> deck rebuilds itself on the <b>4th of each month</b>. Each closed month needs GA4 pageviews and DV's display and video SIVT rates, typed below; DV pre-bid requests arrive on their own from DV's Drive folder. SIVT = Fraud/SIVT ÷ Monitored from DV Inventory Quality, typed as a percent (0.57, not 0.057). <b>Highlighted cells</b> are missing for a closed month; closed months still missing numbers are emailed to adops@.</p>
       <label className="sel inline"><span>Year</span><select value={d.year} onChange={(e) => setYear(Number(e.target.value))}>{d.years.map((y) => <option key={y}>{y}</option>)}</select></label>
       {d.deck ? <div className="run"><div><b>Latest deck</b><small> built {new Date(d.deck.created_at).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" })}</small><div className="muted">{d.deck.note}</div></div><div /><div><a className="dl" href={`/api/tools/file/${d.deck.id}`}>⬇ {d.deck.file_name}</a></div></div>
         : <div className="banner sev-info">No {d.year} deck built yet. Press Rebuild deck below.</div>}
-      {d.gam && <div className="run"><div><b>DV-GA + DV-GAM workbooks</b><small> {d.gam.note}</small></div><div /><div><a className="dl" href={`/api/tools/file/${d.gam.id}`}>⬇ {d.gam.file_name}</a></div></div>}
+      {(d.books || []).map((b) => <div key={b.id} className="run"><div><b>{b.kind === "tag_ga" ? "DV-GA workbook (pre-bid)" : "DV-GAM workbook (post-bid + SIVT)"}</b><small> {b.note}</small></div><div /><div><a className="dl" href={`/api/tools/file/${b.id}`}>⬇ {b.file_name}</a></div></div>)}
       <h3>Monthly numbers</h3>
       <div className="dt-wrap"><table className="dt edit"><thead><tr><th>Month</th>{TAG_COLS.map(([, l]) => <th key={l} className="r">{l}</th>)}</tr></thead>
         <tbody>{rows.map((r, i) => {

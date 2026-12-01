@@ -196,8 +196,10 @@ def tag(year: int | None = None):
                          params={"a": date(year, 1, 1), "b": date(year, 12, 1)})
         deck = c.execute(sa.text("SELECT id, file_name, note, created_at FROM campaign_reports "
                                  "WHERE kind='tag' AND order_id=:y AND status='ok'"), {"y": str(year)}).first()
-        gam = c.execute(sa.text("SELECT id, file_name, note FROM campaign_reports "
-                                "WHERE kind='tag_gam' AND order_id=:y AND status='ok'"), {"y": str(year)}).first()
+        books = [dict(r._mapping) for r in c.execute(sa.text(
+            "SELECT id, kind, file_name, note FROM campaign_reports WHERE kind IN ('tag_ga', 'tag_gam') "
+            "AND order_id=:y AND status='ok' ORDER BY kind"), {"y": str(year)})]
+        gam = next((b for b in books if b["kind"] == "tag_gam"), None)
     by_m = {pd.Timestamp(r["month"]).month: r for r in df.to_dict("records")}
     months = []
     for m in range(1, 13):
@@ -209,7 +211,7 @@ def tag(year: int | None = None):
             row[k] = round(v * 100, 4) if (k in PCT and v is not None) else v
         months.append(row)
     return _clean({"year": year, "years": list(range(t.year, 2025, -1)), "months": months,
-                   "deck": dict(deck._mapping) if deck else None, "gam": dict(gam._mapping) if gam else None})
+                   "deck": dict(deck._mapping) if deck else None, "gam": gam, "books": books})
 
 
 @router.put("/api/tools/tag/{year}", dependencies=[Depends(same_origin)])
