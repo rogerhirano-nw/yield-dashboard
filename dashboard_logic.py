@@ -2245,7 +2245,7 @@ def is_user_id_module(name, category=None) -> bool:
     if isinstance(name, str) and _UID_RE.match(name.strip()):
         return True
     c = re.sub(r"[\s_-]", "", str(category or "")).lower()
-    return c in ("userid", "userids", "useridmodule", "useridmodules", "identity")
+    return c in ("id", "userid", "userids", "useridmodule", "useridmodules", "identity")  # OpenSincera uses "id"
 
 
 def uid_label(name: str) -> str:
@@ -2278,3 +2278,89 @@ def user_id_modules(tech_stack) -> list[str]:
             found.add(x.strip())
     walk(v)
     return sorted(found)
+
+
+# ── OpenSincera: competitor tech stack ───────────────────────────────────
+# A publisher record's tech_stack is {category: [vendor, ...]}. Categories in
+# display order, with a label and what the category means.
+TECH_STACK_CATEGORIES = [
+    ("identity_providers", "Identity (user IDs)", "User-ID / identity providers whose IDs the site passes to buyers."),
+    ("wrappers", "Header bidding wrappers", "Header-bidding wrappers on the page (Prebid.js builds, Amazon APS, OpenWrap, …)."),
+    ("ad_servers", "Ad servers & monetisation", "Ad servers and monetisation vendors (GAM, native/recirculation widgets, outstream)."),
+    ("audience", "Audience, data & verification", "Audience/data platforms (DMP/CDP) and verification vendors (DV, IAS)."),
+    ("video_players", "Video players", "Video players detected on the page."),
+    ("technical_sales_houses", "Sales houses / managed services", "Third parties that run the site's ad stack or sell it."),
+    ("analytics", "Analytics", "Audience analytics and experimentation tools."),
+    ("auth", "Sign-in", "Login / authentication providers."),
+    ("survey", "Surveys", "Survey and feedback tools."),
+    ("affiliate", "Affiliate", "Affiliate-commerce programmes."),
+    ("encrypted_signals", "Encrypted signals", "Google Encrypted Signals (ESP) providers."),
+]
+TECH_CATEGORY_LABEL = {k: lab for k, lab, _ in TECH_STACK_CATEGORIES}
+TECH_CATEGORY_HELP = {k: h for k, _, h in TECH_STACK_CATEGORIES}
+
+# OpenSincera reports wrappers by their JS global; name the known ones.
+WRAPPER_LABELS = {
+    "pbjs": "Prebid.js",
+    "amz_aps": "Amazon APS (TAM/UAM)",
+    "owpbjs": "PubMatic OpenWrap (Prebid)",
+    "[MagniteDM]pbjs": "Magnite Demand Manager (Prebid)",
+    "[Media.net]pbjs": "Media.net (Prebid)",
+    "media.net": "Media.net",
+}
+
+
+def tech_vendor_label(category: str, vendor: str) -> str:
+    v = str(vendor).strip()
+    return WRAPPER_LABELS.get(v, v) if category == "wrappers" else v
+
+
+def parse_tech_stack(value) -> dict[str, list[str]]:
+    """tech_stack JSON (text or dict) → {category: sorted vendor labels}.
+    Anything unreadable gives {}."""
+    import json
+    v = value
+    if isinstance(v, str):
+        try:
+            v = json.loads(v)
+        except ValueError:
+            return {}
+    if not isinstance(v, dict):
+        return {}
+    out: dict[str, list[str]] = {}
+    for cat, vendors in v.items():
+        if isinstance(vendors, (list, tuple)):
+            names = sorted({tech_vendor_label(cat, x) for x in vendors if isinstance(x, str) and x.strip()},
+                           key=str.lower)
+            out[str(cat)] = names
+    return out
+
+
+def tech_stack_matrix(stacks: dict[str, dict[str, list[str]]], focus: str) -> list[dict]:
+    """One row per (category, vendor) across publishers.
+
+    ``stacks`` maps a publisher key (domain) to its parsed tech stack; ``focus``
+    is Newsweek's key. Each row: category, vendor, users (sorted keys), peers
+    (count excluding focus), focus (bool). Sorted by category order, then
+    most-used first."""
+    order = {k: i for i, (k, _, _) in enumerate(TECH_STACK_CATEGORIES)}
+    seen: dict[tuple[str, str], set[str]] = {}
+    for pub, st in stacks.items():
+        for cat, vendors in st.items():
+            for vnd in vendors:
+                seen.setdefault((cat, vnd), set()).add(pub)
+    rows = []
+    for (cat, vnd), users in seen.items():
+        peers = len(users - {focus})
+        rows.append({"category": cat, "vendor": vnd, "users": sorted(users), "peers": peers,
+                     "focus": focus in users})
+    rows.sort(key=lambda r: (order.get(r["category"], len(order)), -r["peers"], r["vendor"].lower()))
+    return rows
+
+
+def tech_gaps(matrix: list[dict], n_peers: int, min_share: float = 0.25, min_peers: int = 2) -> list[dict]:
+    """Vendors the focus site doesn't run but at least ``min_share`` of peers
+    (and ``min_peers``) do: the "peers use it, we don't" list, most used first."""
+    need = max(min_peers, math.ceil(n_peers * min_share)) if n_peers else min_peers
+    gaps = [r for r in matrix if not r["focus"] and r["peers"] >= need]
+    return sorted(gaps, key=lambda r: (-r["peers"], r["vendor"].lower()))

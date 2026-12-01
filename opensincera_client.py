@@ -104,6 +104,27 @@ class OpenSinceraClient:
             return data[0] if data else None
         return data or None
 
+    def get_publishers_by_ids(self, ids: Iterable[int], tag: str = "similar") -> pd.DataFrame:
+        """Like get_publishers, by OpenSincera publisher id. ``queried_domain``
+        is set to "<tag>:<id>" so these rows are told apart from the watch-list."""
+        import json
+
+        rows: list[dict] = []
+        for pid in ids:
+            try:
+                data = self._get("publishers", params={"id": int(pid)})
+            except Exception:
+                logger.exception("OpenSincera: failed to fetch publisher id %s", pid)
+                continue
+            rec = data[0] if isinstance(data, list) and data else data
+            if not isinstance(rec, dict) or not rec:
+                continue
+            flat = {k: json.dumps(v) if isinstance(v, (dict, list)) else v for k, v in rec.items()}
+            flat["queried_domain"] = f"{tag}:{pid}"
+            rows.append(flat)
+            time.sleep(_PER_CALL_SLEEP_S)
+        return pd.DataFrame(rows)
+
     def get_publishers(self, domains: Iterable[str]) -> pd.DataFrame:
         """Pull metadata for each domain in `domains`. Skips 404s.
 

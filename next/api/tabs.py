@@ -325,7 +325,7 @@ def pubmatic(q: Q, cfg):
 # ── OpenSincera ──────────────────────────────────────────────────────────
 OS_SCORE = [("avg_ads_to_content_ratio_pct", "A2CR %", True, "%.1f%%"), ("avg_ads_in_view", "Ads in view", True, "%.2f"),
             ("avg_page_weight", "Page wt (MB)", True, "%.2f"), ("avg_cpu", "CPU (s)", True, "%.2f"),
-            ("id_absorption_rate", "ID absorption", False, "%.3f"), ("reseller_count", "Resellers", True, "%.0f")]
+            ("reseller_count", "Resellers", True, "%.0f")]
 
 
 # Hover text for every OpenSincera acronym / unit, keyed by column. Shown on
@@ -339,8 +339,6 @@ OS_HELP = {
     "avg_cpu": "CPU (central processing unit) time in seconds: average processor time the browser spends "
                "loading and running the page. Lower is better.",
     "total_unique_gpids": "GPIDs = Global Placement IDs: distinct ad-slot identifiers the site sends to buyers in bid requests.",
-    "id_absorption_rate": "ID = identity. Share of the user-ID signal (identity solutions) the page passes to buyers. "
-                          "Higher is better.",
     "total_supply_paths": "Distinct routes (seller → SSP, supply-side platform) through which buyers can reach the site's "
                           "inventory, per ads.txt and sellers.json.",
     "reseller_count": "Number of RESELLER entries in the site's ads.txt (sellers allowed to resell its inventory). Lower is cleaner.",
@@ -356,11 +354,23 @@ OS_HELP = {
     "detected_count": "Publishers where OpenSincera detected this Prebid module in the last 90 days (d = days).",
     "adsystem_id": "OpenSincera's ID (identifier) for the ad system behind this module.",
     "id": "OpenSincera's ID (identifier) for this record.",
+    "tech_vendors": "Distinct vendors OpenSincera detected on the site, across all tech-stack categories.",
+    "tech_gaps": "Vendors at least a quarter of the peers (and at least 2) run that OpenSincera didn't detect on Newsweek.",
+    "tech_only": "Vendors detected on Newsweek and on none of the peers shown.",
+    "peers": "How many of the peers shown run this vendor (Newsweek not counted).",
+    "nw": "Whether OpenSincera detected this vendor on newsweek.com.",
+    "category": "OpenSincera's tech-stack category.",
+    "vendor": "Vendor as OpenSincera names it; wrappers are shown by product (pbjs = Prebid.js, amz_aps = Amazon APS, owpbjs = PubMatic OpenWrap).",
+    "uid_peers": "How many of the peers shown pass this identity provider's ID (Newsweek not counted).",
+    "dev_avg_ads_to_content_ratio": "A2CR = Ads-to-Content Ratio: share of the page taken by ads. Lower is better.",
+    "dev_avg_ad_units_in_view": "Average ad units visible on screen at once.",
+    "dev_average_refresh_rate": "Average seconds between ad refreshes. Higher = slower refresh.",
+    "dev_percentage_of_ad_slots_with_refresh": "Share of ad slots that refresh at all.",
     "uid_module": "UID = user ID: a Prebid user-ID module (e.g. id5, uid2, sharedId) that adds an identifier "
                   "to bid requests so buyers can recognise the user without third-party cookies.",
     "uid_pubs": "Publishers where OpenSincera detected this user-ID module in the last 90 days.",
-    "uid_count": "Number of Prebid user-ID (UID) modules OpenSincera found on the site.",
-    "uid_list": "The user-ID (UID) modules OpenSincera found on the site's Prebid setup.",
+    "uid_count": "Number of identity (user-ID, UID) providers OpenSincera detected on the site.",
+    "uid_list": "Identity (user-ID, UID) providers OpenSincera detected on the site, e.g. LiveRamp, Lotame.",
 }
 
 
@@ -371,8 +381,7 @@ def opensincera(q: Q, cfg):
     if eco.empty and pubs.empty and sysd.empty and mod.empty:
         return {"empty": "No OpenSincera data yet."}
     sub = q.get("sub", "pubs")
-    out = {"updated": _pulled(eco, pubs, sysd, mod), "subtabs": [["pubs", "Publishers"], ["eco", "Ecosystem"],
-                                                                ["ids", "User IDs"], ["sys", "Ad systems"], ["mod", "Prebid modules"]], "sub": sub,
+    out = {"updated": _pulled(eco, pubs, sysd, mod), "subtabs": OS_SUBTABS, "sub": sub,
            "metrics": [], "alerts": [], "charts": [], "tables": [], "filters": []}
     if sub == "eco" and not eco.empty:
         last = eco.sort_values("_pulled_at").iloc[-1]
@@ -399,7 +408,7 @@ def opensincera(q: Q, cfg):
             out["charts"].append({"title": "Ecosystem size over time", "kind": "line", "fmt": "int", "wide": True,
                                   "points": [[d.date().isoformat(), float(x)] for d, x in zip(e["date"], pd.to_numeric(e["sincera_ecosystem_size"], errors="coerce").fillna(0))]})
     elif sub == "pubs" and not pubs.empty:
-        v = pubs.copy()
+        v = _peer_set(pubs, q, out)
         if "avg_ads_to_content_ratio" in v:
             v["avg_ads_to_content_ratio_pct"] = pd.to_numeric(v["avg_ads_to_content_ratio"], errors="coerce") * 100
         nwm = v["domain"].astype(str).str.contains("newsweek", case=False, na=False)
@@ -433,7 +442,7 @@ def opensincera(q: Q, cfg):
                                         ("avg_ads_to_content_ratio_pct", "A2CR %", "pct1"), ("avg_ads_in_view", "Ads in view", "num2"),
                                         ("avg_ad_refresh", "Ad refresh (s)", "num1"), ("avg_page_weight", "Page wt (MB)", "num2"),
                                         ("avg_cpu", "CPU (s)", "num2"), ("total_unique_gpids", "GPIDs", "int"),
-                                        ("id_absorption_rate", "ID absorption", "num3"), ("total_supply_paths", "Supply paths", "int"),
+                                        ("total_supply_paths", "Supply paths", "int"),
                                         ("reseller_count", "Resellers", "int"), ("updated_at", "Updated", "")], help=OS_HELP))
         nwd = v.loc[v["_nw"], "domain"].astype(str).tolist()
         for col, title in (("avg_ads_to_content_ratio_pct", "A2CR by publisher (lower is better)"),
@@ -442,7 +451,11 @@ def opensincera(q: Q, cfg):
                 s = v.dropna(subset=[col]).set_index("domain")[col].astype(float).sort_values()
                 out["charts"].append(_hbar(s, title, fmt="num1", highlight=nwd, help=OS_HELP.get(col)))
     elif sub == "ids":
-        _user_ids(out, mod, pubs)
+        _user_ids(out, mod, _peer_set(pubs, q, out) if not pubs.empty else pubs)
+    elif sub == "stack" and not pubs.empty:
+        _tech_stack(out, _peer_set(pubs, q, out), q)
+    elif sub == "device" and not pubs.empty:
+        _device(out, _peer_set(pubs, q, out))
     elif sub == "sys" and not sysd.empty:
         v = sysd
         if q.get("q"):
@@ -471,12 +484,132 @@ def opensincera(q: Q, cfg):
     return out
 
 
+OS_SUBTABS = [["pubs", "Publishers"], ["stack", "Tech stack"], ["ids", "User IDs"], ["device", "Mobile vs desktop"],
+              ["eco", "Ecosystem"], ["sys", "Ad systems"], ["mod", "Prebid modules"]]
+PEER_SETS = ["Our peer list", "OpenSincera similar"]
+
+
+def _is_nw(df):
+    return df["domain"].astype(str).str.contains("newsweek", case=False, na=False)
+
+
+def _peer_set(pubs, q, out):
+    """Newsweek plus the chosen peer set: our hand-picked watch-list (default)
+    and/or the publishers OpenSincera rates as similar to Newsweek (pulled as
+    queried_domain "similar:<id>"). Adds the filter to ``out``."""
+    v = pubs.copy()
+    sim = v.get("queried_domain", pd.Series("", index=v.index)).astype(str).str.startswith("similar:")
+    v["peer_set"] = sim.map({True: PEER_SETS[1], False: PEER_SETS[0]})
+    chosen = [x for x in q.multi("set") if x in PEER_SETS] or [PEER_SETS[0]]
+    out["filters"].append({"key": "set", "label": "Peers", "options": PEER_SETS, "selected": chosen})
+    if "domain" in v:
+        v = v.drop_duplicates("domain")
+        nw = _is_nw(v)
+        v = v[nw | v["peer_set"].isin(chosen)]
+    return v
+
+
+def _short(dom):
+    d = str(dom)
+    return d[4:] if d.startswith("www.") else d
+
+
+def _stacks(v):
+    """{domain: parsed tech stack}, Newsweek first, and Newsweek's domain."""
+    v = v.assign(_nw=_is_nw(v)).sort_values(["_nw", "domain"], ascending=[False, True])
+    stacks = {str(d): dl.parse_tech_stack(t) for d, t in zip(v["domain"], v.get("tech_stack", [None] * len(v)))}
+    nwd = next((str(d) for d, n in zip(v["domain"], v["_nw"]) if n), "")
+    return v, stacks, nwd
+
+
+def _tech_stack(out, v, q):
+    """OpenSincera › Tech stack: every vendor OpenSincera detected on Newsweek and
+    the peer sites, by category, and what peers run that Newsweek doesn't."""
+    v, stacks, nwd = _stacks(v)
+    out["note"] = ("What OpenSincera detected on each site's pages: identity providers, header-bidding wrappers, "
+                   "ad servers, data and verification vendors, video players and more. ● = detected. "
+                   "OpenSincera's API doesn't list a site's SSPs; see Ad systems for the ecosystem list.")
+    if not any(stacks.values()):
+        out["tables"].append({"title": "", "columns": [], "rows": [], "total": 0,
+                              "note": "OpenSincera's publisher profiles carry no tech stack yet."})
+        return
+    peers = [d for d in stacks if d != nwd]
+    matrix = dl.tech_stack_matrix(stacks, nwd)
+    cats = [lab for k, lab, _ in dl.TECH_STACK_CATEGORIES if any(r["category"] == k for r in matrix)]
+    out["filters"].append({"key": "cat", "label": "Category", "options": cats, "selected": q.multi("cat")})
+    pick = {k for k, lab, _ in dl.TECH_STACK_CATEGORIES if lab in q.multi("cat")}
+    rows_m = [r for r in matrix if not pick or r["category"] in pick]
+
+    nw_n = sum(len(x) for x in stacks.get(nwd, {}).values())
+    peer_n = pd.Series([sum(len(x) for x in stacks[d].values()) for d in peers], dtype=float)
+    gaps = dl.tech_gaps(matrix, len(peers))
+    only = [r for r in matrix if r["focus"] and r["peers"] == 0]
+    out["metrics"] += [
+        {"label": "Vendors on Newsweek", "value": nw_n, "fmt": "int",
+         "sub": f"peer median {peer_n.median():.0f}" if len(peer_n) else None, "help": OS_HELP["tech_vendors"]},
+        {"label": "Peers compared", "value": len(peers), "fmt": "int"},
+        {"label": "Gaps", "value": len(gaps), "fmt": "int", "help": OS_HELP["tech_gaps"]},
+        {"label": "Newsweek only", "value": len(only), "fmt": "int", "help": OS_HELP["tech_only"]},
+    ]
+    if gaps:
+        shown = ", ".join(f"{g['vendor']} ({dl.TECH_CATEGORY_LABEL.get(g['category'], g['category']).lower()}, "
+                          f"{g['peers']} of {len(peers)})" for g in gaps[:10])
+        out["alerts"].append({"sev": "info", "text": f"Peers use, Newsweek doesn't: {shown}"
+                              + (f" and {len(gaps) - 10} more." if len(gaps) > 10 else ".")})
+
+    pcols = [(f"p{i}", _short(d)) for i, d in enumerate(stacks)]
+    names = dict(zip(v["domain"].astype(str), v.get("name", v["domain"]).astype(str)))
+    rows = []
+    for r in rows_m:
+        row = {"category": dl.TECH_CATEGORY_LABEL.get(r["category"], r["category"]), "vendor": r["vendor"],
+               "peers": r["peers"], "nw": "Yes" if r["focus"] else "—"}
+        for (k, _), d in zip(pcols, stacks):
+            row[k] = "●" if d in r["users"] else ""
+        rows.append(row)
+    help_ = {**OS_HELP, **{k: names.get(d, d) for (k, _), d in zip(pcols, stacks)}}
+    out["tables"].append(_table(pd.DataFrame(rows), [("category", "Category", ""), ("vendor", "Vendor", ""),
+                                                     ("peers", "Peers using", "int")]
+                                + [(k, lab, "") for k, lab in pcols],
+                                title=f"Who uses what ({len(rows)} vendors)", help=help_))
+    by = []
+    for d, st in stacks.items():
+        row = {"name": names.get(d, d), "domain": d}
+        for k, lab, _ in dl.TECH_STACK_CATEGORIES:
+            row[k] = ", ".join(st.get(k, []))
+        by.append(row)
+    keep = [(k, lab, "") for k, lab, _ in dl.TECH_STACK_CATEGORIES if any(b[k] for b in by)]
+    out["tables"].append(_table(pd.DataFrame(by), [("name", "Publisher", ""), ("domain", "Domain", "")] + keep,
+                                title="Tech stack by publisher", help={**OS_HELP, **dl.TECH_CATEGORY_HELP}))
+
+
 def _user_ids(out, mod, pubs):
-    """OpenSincera › User IDs: the most used Prebid user-ID (UID) modules across
-    the ecosystem, and which ones Newsweek and the peer sites run."""
-    out["note"] = ("UID = user ID. Prebid user-ID modules add an identifier to bid requests so buyers can "
-                   "recognise the user without third-party cookies. Detections = publishers where "
-                   "OpenSincera saw the module in the last 90 days.")
+    """OpenSincera › User IDs: the identity providers Newsweek and each peer pass
+    to buyers, and the most used Prebid user-ID (UID) modules ecosystem-wide."""
+    out["note"] = ("UID = user ID. Identity providers add an identifier to bid requests so buyers can recognise "
+                   "the user without third-party cookies. Per site: OpenSincera's detected identity providers. "
+                   "Ecosystem: Prebid user-ID modules by publishers detected in the last 90 days.")
+    if not pubs.empty and "tech_stack" in pubs:
+        v, stacks, nwd = _stacks(pubs)
+        ids = {d: st.get("identity_providers", []) for d, st in stacks.items()}
+        if any(ids.values()):
+            peers = [d for d in ids if d != nwd]
+            m = dl.tech_stack_matrix({d: {"identity_providers": x} for d, x in ids.items()}, nwd)
+            nw_ids = ids.get(nwd, [])
+            med = pd.Series([len(ids[d]) for d in peers], dtype=float).median() if peers else None
+            out["metrics"].append({"label": "Newsweek identity providers", "value": ", ".join(nw_ids) or "none",
+                                   "fmt": "text", "sub": f"{len(nw_ids)} vs peer median {med:.0f}" if med is not None and pd.notna(med) else None,
+                                   "help": OS_HELP["uid_list"]})
+            if m:
+                out["metrics"].append({"label": "Most used by peers", "value": m[0]["vendor"], "fmt": "text",
+                                       "sub": f"{m[0]['peers']} of {len(peers)} peers"})
+                out["charts"].append(_hbar(pd.Series({r["vendor"]: float(r["peers"]) for r in m}).sort_values(),
+                                           f"Identity providers: peers using (of {len(peers)})", fmt="int",
+                                           help=OS_HELP["uid_peers"]))
+            names = dict(zip(v["domain"].astype(str), v.get("name", v["domain"]).astype(str)))
+            rows = [{"name": names.get(d, d), "domain": d, "uid_count": len(x), "uid_list": ", ".join(x)} for d, x in ids.items()]
+            out["tables"].append(_table(pd.DataFrame(rows), [("name", "Publisher", ""), ("domain", "Domain", ""),
+                                                             ("uid_count", "Providers", "int"), ("uid_list", "Identity providers", "")],
+                                        title="Identity providers by publisher (Newsweek first)", help=OS_HELP))
     if not mod.empty and "module_name" in mod:
         u = mod[[dl.is_user_id_module(n, c) for n, c in zip(mod["module_name"], mod.get("module_category", [None] * len(mod)))]].copy()
         if len(u):
@@ -485,39 +618,87 @@ def _user_ids(out, mod, pubs):
             u = u.sort_values("uid_pubs", ascending=False)
             top = u.dropna(subset=["uid_pubs"])
             if len(top):
-                out["metrics"].append({"label": "Most used UID", "value": str(top.iloc[0]["uid_module"]), "fmt": "text",
-                                       "sub": f"{int(top.iloc[0]['uid_pubs']):,} publishers", "help": OS_HELP["uid_module"]})
+                out["metrics"].append({"label": "Most used UID module (market)", "value": str(top.iloc[0]["uid_module"]),
+                                       "fmt": "text", "sub": f"{int(top.iloc[0]['uid_pubs']):,} publishers",
+                                       "help": OS_HELP["uid_module"]})
                 out["charts"].append(_hbar(top.head(20).set_index("uid_module")["uid_pubs"].astype(float).sort_values(),
-                                           "Most used user-ID (UID) modules, ecosystem-wide", fmt="int",
+                                           "Most used Prebid user-ID modules, ecosystem-wide", fmt="int",
                                            help=OS_HELP["uid_pubs"]))
             out["tables"].append(_table(u, [("uid_module", "UID module", ""), ("module_name", "Prebid module", ""),
                                             ("uid_pubs", "Publishers (90d)", "int")],
-                                        title="All user-ID modules", help=OS_HELP))
-    if not pubs.empty and "tech_stack" in pubs:
-        v = pubs.copy()
-        mods = [dl.user_id_modules(t) for t in v["tech_stack"]]
-        v["uid_count"] = [len(m) for m in mods]
-        v["uid_list"] = [", ".join(dl.uid_label(x) for x in m) for m in mods]
-        nwm = v["domain"].astype(str).str.contains("newsweek", case=False, na=False)
-        if any(mods):
-            if nwm.any():
-                nw = v[nwm].iloc[0]
-                med = v.loc[~nwm, "uid_count"].median()
-                out["metrics"].append({"label": "Newsweek UIDs", "value": f"{int(nw['uid_count'])}", "fmt": "text",
-                                       "sub": f"peer median {med:.0f}" if pd.notna(med) else None,
-                                       "help": OS_HELP["uid_count"]})
-            v["_nw"] = nwm
-            v = v.sort_values(["_nw", "uid_count"], ascending=[False, False])
-            out["tables"].insert(0, _table(v, [("name", "Publisher", ""), ("domain", "Domain", ""),
-                                               ("uid_count", "UIDs", "int"), ("uid_list", "UID modules", "")],
-                                           title="User IDs by publisher (Newsweek first)", help=OS_HELP))
-        else:
-            out["tables"].insert(0, {"title": "User IDs by publisher", "columns": [], "rows": [], "total": 0,
-                                     "note": "OpenSincera's publisher profiles don't list user-ID modules for our peer "
-                                             "sites yet, so only the ecosystem-wide ranking is shown."})
+                                        title="All Prebid user-ID modules (ecosystem)", help=OS_HELP))
     if not out["charts"] and not out["tables"]:
         out["tables"].append({"title": "", "columns": [], "rows": [], "total": 0,
-                              "note": "No user-ID module data from OpenSincera yet."})
+                              "note": "No user-ID data from OpenSincera yet."})
+
+
+DEVICE_COLS = [("avg_ads_to_content_ratio", "A2CR %", "pct1", 100), ("avg_ad_units_in_view", "Ads in view", "num2", 1),
+               ("average_refresh_rate", "Refresh (s)", "num1", 1), ("percentage_of_ad_slots_with_refresh", "Slots refreshing %", "pct1", 1)]
+DEVICE_PCTL = [("avg_ads_to_content_ratio_percentile", "A2CR pctl"), ("average_refresh_rate_percentile", "Refresh pctl"),
+               ("avg_ad_units_in_view_percentile", "Ads-in-view pctl")]
+
+
+def _device(out, v):
+    """OpenSincera › Mobile vs desktop: device-level A2CR, ads in view and refresh,
+    with OpenSincera's percentile among all publishers."""
+    import json
+    out["note"] = ("Per device, from OpenSincera's page crawls. Percentile (pctl) = where the site ranks among all "
+                   "publishers OpenSincera measures: 90 means a higher value than 90% of them. For A2CR and ads in "
+                   "view a high percentile means a heavier ad load; for refresh, slower refresh.")
+    v = v.assign(_nw=_is_nw(v)).sort_values(["_nw", "domain"], ascending=[False, True])
+    rows = []
+    for _, p in v.iterrows():
+        try:
+            d = json.loads(p.get("device_level_metrics") or "{}")
+        except (TypeError, ValueError):
+            d = {}
+        if not isinstance(d, dict):
+            d = {}
+        row = {"name": p.get("name"), "domain": p.get("domain"), "_nw": bool(p["_nw"])}
+        for dev in ("mobile", "desktop"):
+            m = d.get(dev) if isinstance(d.get(dev), dict) else {}
+            pc = m.get("percentile") if isinstance(m.get("percentile"), dict) else {}
+            for k, _, _, mul in DEVICE_COLS:
+                x = pd.to_numeric(m.get(k), errors="coerce")
+                row[f"{dev}_{k}"] = x * mul if pd.notna(x) else None
+            for k, _ in DEVICE_PCTL:
+                row[f"{dev}_{k}"] = pd.to_numeric(pc.get(k), errors="coerce")
+        rows.append(row)
+    df = pd.DataFrame(rows)
+    if df.empty or df.filter(like="mobile_").isna().all().all():
+        out["tables"].append({"title": "", "columns": [], "rows": [], "total": 0,
+                              "note": "OpenSincera has no device-level metrics for these sites yet."})
+        return
+    nw = df[df["_nw"]]
+    if len(nw):
+        n = nw.iloc[0]
+        for dev in ("mobile", "desktop"):
+            for k, lab, fmt, _ in DEVICE_COLS[:3]:
+                pk = {"avg_ads_to_content_ratio": "avg_ads_to_content_ratio_percentile",
+                      "avg_ad_units_in_view": "avg_ad_units_in_view_percentile",
+                      "average_refresh_rate": "average_refresh_rate_percentile"}[k]
+                x, pc = n.get(f"{dev}_{k}"), n.get(f"{dev}_{pk}")
+                out["metrics"].append({"label": f"{dev.title()} {lab}", "fmt": "text",
+                                       "value": None if pd.isna(x) else (f"{x:.1f}%" if fmt == "pct1" else f"{x:.2f}" if fmt == "num2" else f"{x:.0f}"),
+                                       "sub": None if pd.isna(pc) else f"{int(pc)}th percentile",
+                                       "help": OS_HELP.get(f"dev_{k}")})
+    cols = [("name", "Publisher", ""), ("domain", "Domain", "")]
+    for dev in ("mobile", "desktop"):
+        cols += [(f"{dev}_{k}", f"{dev[0].upper()} {lab}", fmt) for k, lab, fmt, _ in DEVICE_COLS]
+        cols += [(f"{dev}_{k}", f"{dev[0].upper()} {lab}", "int") for k, lab in DEVICE_PCTL]
+    help_ = {**OS_HELP}
+    for dev in ("mobile", "desktop"):
+        for k, _, _, _ in DEVICE_COLS:
+            help_[f"{dev}_{k}"] = f"{dev.title()}: " + OS_HELP.get(f"dev_{k}", "")
+        for k, lab in DEVICE_PCTL:
+            help_[f"{dev}_{k}"] = f"{dev.title()} percentile (pctl) among all publishers OpenSincera measures (0-100)."
+    out["tables"].append(_table(df, cols, title="Mobile (M) and desktop (D) by publisher", help=help_))
+    for dev in ("mobile",):
+        s_ = df.dropna(subset=[f"{dev}_avg_ads_to_content_ratio"]).set_index("domain")[f"{dev}_avg_ads_to_content_ratio"].astype(float).sort_values()
+        if len(s_):
+            out["charts"].append(_hbar(s_, "Mobile A2CR % (lower is better)", fmt="num1",
+                                       highlight=df.loc[df["_nw"], "domain"].astype(str).tolist(),
+                                       help=OS_HELP["dev_avg_ads_to_content_ratio"]))
 
 
 # ── Magnite: one tab, three views of the same source ─────────────────────

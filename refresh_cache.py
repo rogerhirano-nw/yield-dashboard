@@ -1576,6 +1576,28 @@ def refresh_opensincera_ecosystem() -> int:
     return len(df)
 
 
+def opensincera_similar_ids(df: pd.DataFrame, domain: str, limit: int = 20) -> list[int]:
+    """Publisher ids in ``domain``'s similar_publishers (JSON {"content": [ids]})."""
+    import json
+    if df.empty or "domain" not in df or "similar_publishers" not in df:
+        return []
+    row = df[df["domain"].astype(str).str.lower() == domain]
+    if row.empty:
+        return []
+    try:
+        sim = json.loads(row.iloc[0]["similar_publishers"] or "{}")
+    except (TypeError, ValueError):
+        return []
+    ids = sim.get("content", []) if isinstance(sim, dict) else sim if isinstance(sim, list) else []
+    out = []
+    for i in ids:
+        try:
+            out.append(int(i))
+        except (TypeError, ValueError):
+            continue
+    return out[:limit]
+
+
 def refresh_opensincera_publishers() -> int:
     """Pull /publishers for each domain in the watch-list and replace the table."""
     logger.info("Refreshing opensincera_publishers (%d domains)",
@@ -1585,6 +1607,18 @@ def refresh_opensincera_publishers() -> int:
     if df.empty:
         logger.warning("OpenSincera publishers came back empty — nothing to write")
         return 0
+
+    # Also pull the publishers OpenSincera itself rates as similar to Newsweek
+    # (similar_publishers.content ids), tagged queried_domain="similar:<id>",
+    # so the dashboard can compare against either peer set.
+    sim_ids = opensincera_similar_ids(df, "newsweek.com")
+    have = set(pd.to_numeric(df.get("publisher_id"), errors="coerce").dropna().astype(int))
+    sim_ids = [i for i in sim_ids if i not in have]
+    if sim_ids:
+        sim = client.get_publishers_by_ids(sim_ids)
+        if not sim.empty:
+            df = pd.concat([df, sim], ignore_index=True)
+        logger.info("OpenSincera: +%d similar publishers", len(sim))
 
     df["_pulled_at"] = datetime.now(timezone.utc).isoformat()
 

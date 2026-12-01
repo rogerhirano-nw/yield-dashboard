@@ -1332,3 +1332,38 @@ def test_user_id_modules():
     assert user_id_modules(ts) == ["id5IdSystem", "sharedIdSystem", "uid2IdSystem"]
     assert user_id_modules("not json, but pubProvidedIdSystem appears") == ["pubProvidedIdSystem"]
     assert user_id_modules(None) == [] and user_id_modules("") == []
+
+
+def test_user_id_module_category_id():
+    from dashboard_logic import is_user_id_module
+    assert is_user_id_module("lotamePanoramaId", "id")   # OpenSincera's category is "id"
+    assert not is_user_id_module("brightcomBidAdapter", "bid")
+
+
+def test_tech_stack_matrix_and_gaps():
+    from dashboard_logic import parse_tech_stack, tech_gaps, tech_stack_matrix
+    nw = parse_tech_stack('{"identity_providers": ["Lotame", "Google"], "wrappers": ["pbjs", "amz_aps"]}')
+    assert nw == {"identity_providers": ["Google", "Lotame"], "wrappers": ["Amazon APS (TAM/UAM)", "Prebid.js"]}
+    assert parse_tech_stack("garbage") == {} and parse_tech_stack(None) == {} and parse_tech_stack("[1]") == {}
+    stacks = {"newsweek.com": nw,
+              "a.com": parse_tech_stack({"identity_providers": ["LiveRamp", "Google"], "wrappers": ["owpbjs"]}),
+              "b.com": parse_tech_stack({"identity_providers": ["LiveRamp"], "analytics": ["Chartbeat"]}),
+              "c.com": parse_tech_stack({"identity_providers": ["LiveRamp"]})}
+    m = tech_stack_matrix(stacks, "newsweek.com")
+    assert [r["category"] for r in m][:3] == ["identity_providers"] * 3       # category order first
+    lr = next(r for r in m if r["vendor"] == "LiveRamp")
+    assert lr["peers"] == 3 and not lr["focus"] and m[0] is lr                 # most used first
+    goog = next(r for r in m if r["vendor"] == "Google")
+    assert goog["focus"] and goog["peers"] == 1 and goog["users"] == ["a.com", "newsweek.com"]
+    gaps = tech_gaps(m, n_peers=3)
+    assert [g["vendor"] for g in gaps] == ["LiveRamp"]                         # 1-of-3 vendors aren't gaps
+
+
+def test_opensincera_similar_ids():
+    import json
+    import pandas as pd
+    from refresh_cache import opensincera_similar_ids
+    df = pd.DataFrame([{"domain": "newsweek.com", "similar_publishers": json.dumps({"content": [75, "72177", None]})},
+                       {"domain": "cnn.com", "similar_publishers": json.dumps({"content": [1]})}])
+    assert opensincera_similar_ids(df, "newsweek.com") == [75, 72177]
+    assert opensincera_similar_ids(df, "nope.com") == [] and opensincera_similar_ids(pd.DataFrame(), "x") == []
