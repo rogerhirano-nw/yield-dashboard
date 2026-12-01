@@ -247,6 +247,7 @@ main.busy { opacity: .6; transition: opacity .2s; }
 .bar-k { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
 .bar-track { height: 10px; background: var(--surface-2); border-radius: 2px; overflow: hidden; }
 .bar-fill { display: block; height: 100%; background: var(--accent-info); }
+.dt tr.row-hl td { background: var(--accent-info-surface); font-weight: 600; }
 .bar-row.hl .bar-fill { background: var(--text-primary); } .bar-row.hl .bar-k { color: var(--text-primary); font-weight: 700; }
 .bar-row:not(.hl) .bar-fill { opacity: .85; }
 .bar-v { font-size: 12px; min-width: 64px; text-align: right; }

@@ -4,6 +4,18 @@ Chronological record of shipped work. Durable "how it works" detail lives in
 `CLAUDE.md` (the feature/design sections); this file is the "what changed when,
 and why" index, keyed by PR. Newest first.
 
+## 2026-12-01 — OpenSincera › User IDs: highlight what we work with; similar-publisher pull fix
+
+User IDs highlights the identity providers detected on newsweek.com (Google,
+LiveRamp, Lotame) in both charts and tables ("✓ We work with"), including the
+Prebid modules behind them (`dl.works_with`, `dl.UID_MODULE_VENDOR`:
+identityLink = LiveRamp, pairId = Google). Generic table row highlight:
+`_table(..., hl_col=)`.
+Fix: the first similar-publisher pull failed with `invalid input syntax for
+type bigint: "108.0"` — the concat turned int columns with gaps into float. It
+now keeps the watch-list schema (`refresh_cache.concat_keep_ints`). The failed
+write rolled back, so the old table stayed.
+
 ## 2026-12-01 — OpenSincera: competitor intel (tech stack, user IDs, device)
 
 OpenSincera's publisher record carries a categorised `tech_stack` (identity

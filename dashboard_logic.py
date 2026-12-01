@@ -2364,3 +2364,56 @@ def tech_gaps(matrix: list[dict], n_peers: int, min_share: float = 0.25, min_pee
     need = max(min_peers, math.ceil(n_peers * min_share)) if n_peers else min_peers
     gaps = [r for r in matrix if not r["focus"] and r["peers"] >= need]
     return sorted(gaps, key=lambda r: (-r["peers"], r["vendor"].lower()))
+
+
+# Prebid user-ID module → the company behind it, where the module name doesn't
+# say (identityLink is LiveRamp's RampID, pairId is Google's PAIR, ...).
+UID_MODULE_VENDOR = {
+    "identityLink": "LiveRamp", "liveRamp": "LiveRamp", "rampId": "LiveRamp",
+    "pairId": "Google", "googleId": "Google",
+    "lotamePanoramaId": "Lotame",
+    "uid2": "The Trade Desk", "euid": "The Trade Desk", "tdid": "The Trade Desk", "unifiedId": "The Trade Desk",
+    "liveIntentId": "LiveIntent", "id5": "ID5", "sharedId": "Prebid SharedID", "pubCommonId": "Prebid SharedID",
+    "criteo": "Criteo", "merkle": "Merkle", "33acrossId": "33Across", "yahooConnectId": "Yahoo",
+    "connectId": "Yahoo", "quantcastId": "Quantcast", "amxId": "AMX", "teadsId": "Teads",
+}
+
+
+def _squash(x) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(x or "").lower())
+
+
+def _uid_key(x) -> str:
+    """'pairIdSystem', 'pairId', 'pair' → 'pair' (squashed, id suffixes dropped)."""
+    k = _squash(x)
+    for suf in ("idsystem", "system", "id"):
+        if k.endswith(suf) and len(k) > len(suf):
+            k = k[: -len(suf)]
+            break
+    return k
+
+
+def uid_module_vendor(module) -> str | None:
+    """Company behind a Prebid user-ID module ('identityLinkIdSystem' → 'LiveRamp')."""
+    key = _uid_key(module)
+    for k, v in UID_MODULE_VENDOR.items():
+        if key == _uid_key(k):
+            return v
+    return None
+
+
+def works_with(name, providers) -> bool:
+    """Is ``name`` (an identity provider, or a Prebid user-ID module) one of
+    ``providers`` (the identity providers detected on our site)? Matches the
+    module's company, or the provider's name inside the module name
+    ('lotamePanoramaId' ↔ 'Lotame')."""
+    ps = {_squash(p) for p in providers or [] if _squash(p)}
+    if not ps:
+        return False
+    if _squash(name) in ps:
+        return True
+    vendor = uid_module_vendor(name)
+    if vendor and _squash(vendor) in ps:
+        return True
+    n = _squash(uid_label(name))
+    return any(len(p) >= 4 and p in n for p in ps)

@@ -4,7 +4,7 @@ import { ago, isNum } from "../format";
 // Generic renderer for the SSP / reference tabs (next/api/tabs.py shape).
 type Fmt = "" | "int" | "money" | "money2" | "pct1" | "num1" | "num2" | "num3" | "date" | "text" | "img";
 interface Col { key: string; label: string; fmt: Fmt; help?: string }
-interface Table { title?: string; columns: Col[]; rows: Record<string, unknown>[]; total: number; band?: string | null; note?: string; collapsed?: boolean }
+interface Table { title?: string; columns: Col[]; rows: Record<string, unknown>[]; total: number; band?: string | null; hl?: string; note?: string; collapsed?: boolean }
 interface Chart { title: string; kind: "line" | "hbar" | "bar"; points: [string, number][]; fmt: Fmt; highlight?: string[]; wide?: boolean; help?: string }
 interface TabData {
   empty?: string; updated?: string | null; title?: string; note?: string; search?: string;
@@ -85,7 +85,7 @@ function DataTable({ t, csv }: { t: Table; csv?: string }) {
           <th key={c.key} className={["int", "money", "money2", "pct1", "num1", "num2", "num3"].includes(c.fmt) ? "r" : ""}
             onClick={() => setSort(sort && sort[0] === c.key ? [c.key, -sort[1]] : [c.key, -1])} aria-sort={sort?.[0] === c.key ? (sort[1] > 0 ? "ascending" : "descending") : "none"}>
             <Help text={c.help}>{c.label}</Help>{sort?.[0] === c.key ? (sort[1] > 0 ? " ▲" : " ▼") : ""}</th>))}</tr></thead>
-        <tbody>{slice.map((r, i) => (<tr key={i}>{t.columns.map((c) => {
+        <tbody>{slice.map((r, i) => (<tr key={i} className={t.hl && r[t.hl] ? "row-hl" : undefined}>{t.columns.map((c) => {
           const band = t.band && c.key === "ecpm" ? (r[t.band] as string | null) : null;
           return (<td key={c.key} className={(["int", "money", "money2", "pct1", "num1", "num2", "num3"].includes(c.fmt) ? "r " : "") + (band === "below" ? "cell-crit" : band === "near" ? "cell-warn" : "")}>
             {c.fmt === "img" ? (r[c.key] ? <img src={String(r[c.key])} alt="" height={20} loading="lazy" /> : "") : fmtVal(r[c.key], c.fmt)}</td>);

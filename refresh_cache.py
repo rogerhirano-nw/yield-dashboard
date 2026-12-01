@@ -1576,6 +1576,18 @@ def refresh_opensincera_ecosystem() -> int:
     return len(df)
 
 
+def concat_keep_ints(base: pd.DataFrame, extra: pd.DataFrame) -> pd.DataFrame:
+    """Append ``extra`` to ``base`` without changing ``base``'s schema: only its
+    columns, and integer columns stay integers (nullable Int64). A plain concat
+    turns an int column with a gap into float, and Postgres then rejects
+    "108.0" for the BIGINT column (2026-12-01)."""
+    out = pd.concat([base, extra.reindex(columns=base.columns)], ignore_index=True)
+    for c in base.columns:
+        if pd.api.types.is_integer_dtype(base[c]):
+            out[c] = pd.to_numeric(out[c], errors="coerce").round().astype("Int64")
+    return out
+
+
 def opensincera_similar_ids(df: pd.DataFrame, domain: str, limit: int = 20) -> list[int]:
     """Publisher ids in ``domain``'s similar_publishers (JSON {"content": [ids]})."""
     import json
@@ -1617,7 +1629,7 @@ def refresh_opensincera_publishers() -> int:
     if sim_ids:
         sim = client.get_publishers_by_ids(sim_ids)
         if not sim.empty:
-            df = pd.concat([df, sim], ignore_index=True)
+            df = concat_keep_ints(df, sim)
         logger.info("OpenSincera: +%d similar publishers", len(sim))
 
     df["_pulled_at"] = datetime.now(timezone.utc).isoformat()
