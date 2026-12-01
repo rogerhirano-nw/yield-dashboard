@@ -1564,12 +1564,13 @@ def dsp_win_watch(stats, min_share=1.0, rel=0.5):
 
 # ── Direct campaign digest (daily adops email) ──────────────────────────
 
-# Thresholds for the daily "Direct campaigns to look at" email
-# (direct_digest.py). Overridable per key through the dashboard setting
-# `direct_digest`. Kept deliberately conservative: a list ops learns to skim
-# past is worse than no list.
+# Thresholds for the daily Direct campaign check email (direct_digest.py).
+# Overridable per key through the dashboard setting `direct_digest`. Why each
+# number is what it is: docs/digests_and_health_check.md. Conservative on
+# purpose: a list ops learns to skim past is worse than no list.
 DIGEST_DEFAULTS = {
     "min_flight_days_for_pace": 2,     # pace on a line's first day is noise
+    "catchup_days": 3,                 # "catching up" = last N days' average beats the daily need
     "view_drop_pp": 10.0,              # yesterday vs before, percentage points
     "view_min_measurable_1d": 1000,
     "ctr_drop_ratio": 0.5,             # yesterday ≤ half the earlier CTR
@@ -1577,7 +1578,6 @@ DIGEST_DEFAULTS = {
     "ctr_min_prior_pct": 0.05,
     "vcr_drop_pp": 10.0,
     "vcr_min_starts_1d": 1000,
-    "ahead_pct": 125.0,                # pacing over this is "will finish early"
     "landing_flag_pct": 95.0,          # ending soon: flag only if projected under this
     "view_floor_ratio": 0.5,           # lifetime viewability under half the benchmark
     "view_min_measurable_lt": 10000,
@@ -1585,26 +1585,53 @@ DIGEST_DEFAULTS = {
     # (docs/gam_facts.md), so these formats read ~0% and are never graded.
     "view_skip_formats": ["Interstitial", "Apple News"],
     "ivt_min_monitored": 1000,         # DV ads behind the latest SIVT share
-    "gam_window_days": 7,              # creatives / forecast: lines starting within this
-    "forecast_flag_pct": 95.0,         # GAM forecast finishes under this share of goal
+    "ivt_critical_pct": 10.0,          # SIVT is a DV/seller conversation; only extreme is Act today
+    "gam_window_days": 7,              # creatives / forecast / ASAP: lines starting within this
+    "forecast_flag_pct": 90.0,         # GAM forecast swings 10-20 pts early in a flight
+    "forecast_late_pct": 95.0,         # ... but in the last N days a shortfall is a makegood
+    "forecast_late_days": 10,
     "forecast_critical_pct": 80.0,
+    "runout_early_days": 3,            # reaching goal more than this many days before the end
+    "escalate_after_runs": 5,          # a Watch item still open this many runs in a row → Act today
     "not_live_statuses": ["Needs creatives", "Inactive", "Draft", "Pending approval",
                           "Disapproved", "Paused", "Paused inventory released"],
 }
 
-# Order of the email's sections (and the rank of an issue within a line).
-DIGEST_KINDS = [
-    ("no_delivery", "No delivery"),
-    ("not_live", "Not set to deliver"),
-    ("creatives", "Missing creatives"),
-    ("behind", "Behind pace / won't hit goal"),
-    ("overbooked", "Overbooked (GAM forecast)"),
-    ("viewability", "Viewability"),
-    ("ctr", "CTR"),
-    ("vcr", "Video completion"),
-    ("ivt", "Invalid traffic"),
-    ("ahead", "Ahead of pace"),
+# The email's sections: what ops has to do, not which metric moved.
+DIGEST_SECTIONS = [
+    ("fix", "Fix in GAM today",
+     "Broken now and fixable in GAM: not delivering, paused or without creatives while live or "
+     "about to start, or set to deliver as fast as possible."),
+    ("goal", "Won't deliver as planned",
+     "Needs a decision, biggest dollars first. Pace under 90% of target (Act today under 75% when "
+     "the last 3 days aren't catching up); GAM forecast under 90% of goal (95% in the last 10 "
+     "days) two days running; or on course to reach goal well before the end date."),
+    ("quality", "Quality drops",
+     "A heads-up for the seller or DoubleVerify, not fixable in GAM: viewability or video "
+     "completion down 10+ pts yesterday, CTR halved, SIVT 3% or more (Act today over 10%)."),
+    ("upcoming", "Starting in the next 7 days",
+     "Still time to fix before launch: missing creatives, GAM forecast short of goal, or set to "
+     "deliver as fast as possible."),
 ]
+
+# Issue kinds, in the order they rank inside a row, with their row label
+# and home section (a line that hasn't started yet goes to "upcoming").
+DIGEST_KINDS = [
+    ("no_delivery", "No delivery", "fix"),
+    ("not_live", "Not live", "fix"),
+    ("creatives", "Creatives", "fix"),
+    ("asap", "ASAP", "fix"),
+    ("overbooked", "Forecast", "goal"),
+    ("behind", "Pace", "goal"),
+    ("runout", "Runs out early", "goal"),
+    ("viewability", "Viewability", "quality"),
+    ("ctr", "CTR", "quality"),
+    ("vcr", "Completion", "quality"),
+    ("ivt", "SIVT", "quality"),
+]
+KIND_LABEL = {k: label for k, label, _ in DIGEST_KINDS}
+KIND_SECTION = {k: sec for k, _, sec in DIGEST_KINDS}
+KIND_RANK = {k: n for n, (k, _, _) in enumerate(DIGEST_KINDS)}
 
 
 def _d(x):
@@ -1640,6 +1667,10 @@ def _k(x) -> str:
     return f"{x:,.0f}"
 
 
+def _usd(x) -> str:
+    return f"${x / 1000:,.1f}k" if x >= 10_000 else f"${x:,.0f}"
+
+
 def zero_delivery_run(row: dict, data_day: date, start=None, max_days: int = 7) -> int:
     """Consecutive days, ending on ``data_day`` (= the ``_1d`` column), with no
     impressions, counting only days on or after the line's start. A missing
@@ -1657,15 +1688,43 @@ def zero_delivery_run(row: dict, data_day: date, start=None, max_days: int = 7) 
     return run
 
 
+def recent_daily_rate(row: dict, data_day: date, start=None, days: int = 3) -> float | None:
+    """Average daily impressions over the last ``days`` days of the flight
+    (fewer if it started more recently). None before the first day."""
+    vals = []
+    for n in range(1, days + 1):
+        day = data_day - timedelta(days=n - 1)
+        if start is not None and day < start:
+            break
+        v = _num(row.get(f"impressions_{n}d"))
+        vals.append(0.0 if math.isnan(v) else v)
+    return sum(vals) / len(vals) if vals else None
+
+
+def account_manager_for(seller, ae_names: dict, account_managers: dict) -> str | None:
+    """The AM who owns a seller's campaigns (the dashboard's Manager filter
+    mapping: AE code → display name in ``ae_names``, AE code → AM in
+    ``account_managers``). None = unassigned."""
+    if not seller or (isinstance(seller, float) and math.isnan(seller)):
+        return None
+    by_name = {(ae_names or {}).get(code, code): am for code, am in (account_managers or {}).items() if am}
+    return by_name.get(str(seller))
+
+
 def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> list[dict]:
     """What a Direct line item needs looked at, for the daily adops email.
 
     ``row`` is one line of the Campaigns view's prepared frame (next/api
     campaigns._build: GAM columns plus pace/view/ctr/vcr/sivt bands and the
-    lifetime-minus-yesterday "prior" values). ``data_day`` is the latest full
-    day in the data (yesterday, ET). Returns ``[{kind, severity, text}]`` —
-    kind from DIGEST_KINDS, severity "critical" (act today) or "watch" — in
-    DIGEST_KINDS order. Pure: no I/O, no clock."""
+    lifetime-minus-yesterday "prior" values), optionally with ``gam`` (a live
+    GAM read, see gam_line_issues). ``data_day`` is the latest full day in the
+    data (yesterday, ET).
+
+    Returns ``[{kind, section, severity, text, value, sub, detail, usd}]`` in
+    DIGEST_KINDS order: severity "critical" (act today) or "watch"; ``usd`` is
+    the dollars at risk where that means something (else None);
+    ``confirm`` = True marks an issue that only counts if it was also there
+    on the previous run (the GAM forecast). Pure: no I/O, no clock."""
     r = {**DIGEST_DEFAULTS, **(rules or {})}
     out: list[dict] = []
     status = str(row.get("status") or "")
@@ -1673,6 +1732,7 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
     goal = _num(row.get("impressions_goal"))
     lt = _num(row.get("lifetime_impressions_delivered"))
     lt = 0.0 if math.isnan(lt) else lt
+    cpm = _num(row.get("cpm_rate"))
     has_goal = not math.isnan(goal) and goal > 0
     goal_met = has_goal and lt >= goal
     sponsor = str(row.get("line_item_type") or "").upper() == "SPONSORSHIP"
@@ -1680,89 +1740,105 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
     # was the data day (or earlier) is over: nothing left to act on in GAM.
     in_flight = start is not None and start <= data_day and (end is None or end > data_day)
     today = data_day + timedelta(days=1)
+    not_started = start is not None and start > data_day
+    gam = row.get("gam") or {}
+    asap = (str(gam.get("delivery_rate") or "") == "AS_FAST_AS_POSSIBLE"
+            and "asap" not in str(gam.get("notes") or "").lower())
 
-    def add(kind, severity, text, value=None, sub=None, detail=None):
+    def money(imps):
+        return None if math.isnan(cpm) or imps is None else max(imps, 0) * cpm / 1000
+
+    def add(kind, severity, text, value=None, sub=None, detail=None, usd=None, confirm=False):
         """text: the full sentence (plain-text email). value/sub/detail: the
         headline number, its caption, and the rest of the sentence (HTML)."""
-        out.append({"kind": kind, "severity": severity, "text": text,
-                    "value": value, "sub": sub, "detail": detail or text})
+        out.append({"kind": kind, "severity": severity, "text": text, "value": value, "sub": sub,
+                    "detail": detail or text, "usd": usd, "confirm": confirm,
+                    "section": "upcoming" if (not_started and start > today) else KIND_SECTION[kind]})
 
-    # Not set to deliver: in flight, or starting today/tomorrow, but GAM's
+    # Not set to deliver: running, or starting today/tomorrow, but GAM's
     # status says it can't serve.
-    starting_soon = start is not None and data_day < start <= today + timedelta(days=1)
-    # A line paused in flight that served nothing all week was parked on
+    starting_soon = start is not None and data_day < start <= today
+    # A line paused mid-flight that served nothing all week was parked on
     # purpose; only a recent pause (or one before launch) is news.
-    parked = (status == "Paused" and in_flight
-              and zero_delivery_run(row, data_day, None) >= 7)
+    parked = status == "Paused" and in_flight and zero_delivery_run(row, data_day, None) >= 7
     if status in r["not_live_statuses"] and (in_flight or starting_soon) and not goal_met and not parked:
         when = f"it starts {_day(start)}" if starting_soon else "it is mid-flight"
-        add("not_live", "watch" if status == "Paused" else "critical",
+        add("not_live", "watch" if (status == "Paused" and in_flight) else "critical",
             f"GAM status is “{status}” but {when}",
             value="Off", sub="in GAM", detail=f"“{status}” in GAM, but {when}")
 
-    # No delivery: in flight, should be serving, served nothing.
+    # No delivery: running, should be serving, served nothing.
     if in_flight and status not in r["not_live_statuses"] and status != "Completed" and not goal_met:
         run = zero_delivery_run(row, data_day, start)
         if run:
             never = lt <= 0
             if never:
-                text = f"No impressions since it started {_day(start)}"
-                detail = f"Nothing served since it started {_day(start)}"
+                text = detail = f"Nothing served since it started {_day(start)}"
             elif run == 1:
-                text = f"No impressions yesterday ({_day(data_day)})"
-                detail = f"Nothing served on {_day(data_day)}"
+                text = detail = f"Nothing served on {_day(data_day)}"
             else:
                 since = data_day - timedelta(days=run - 1)
-                text = f"No impressions for {run} days (since {_day(since)})"
-                detail = f"Nothing served since {_day(since)}"
+                text = detail = f"Nothing served since {_day(since)} ({run} days)"
             add("no_delivery", "critical" if (never or run >= 2) else "watch", text,
                 value=f"{run}d" if not never else "0", sub="no delivery" if not never else "ever",
                 detail=detail)
 
-    # Pace.
+    # Pace (backward-looking), judged on the last few days, not one.
     p = _num(row.get("pacing_pct"))
     days_in = (data_day - start).days + 1 if start else 0
-    pace_ok = (has_goal and not sponsor and not goal_met and in_flight and not math.isnan(p)
-               and days_in >= r["min_flight_days_for_pace"])
-    band_ = row.get("pace_band")
+    graded = has_goal and not sponsor and not goal_met and in_flight
     days_left = (end - data_day).days if end else None  # days after the data day
-    imp_1d = _num(row.get("impressions_1d"))
-    imp_1d = 0.0 if math.isnan(imp_1d) else imp_1d
-    if pace_ok and band_ in ("red", "amber"):
-        bits = [f"{_int(lt)} of {_int(goal)} delivered"]
+    rate = recent_daily_rate(row, data_day, start, r["catchup_days"]) or 0.0
+    band_ = row.get("pace_band")
+    if graded and not math.isnan(p) and days_in >= r["min_flight_days_for_pace"] and band_ in ("red", "amber"):
+        bits = [f"{_k(lt)} of {_k(goal)}"]
+        catching_up, short = False, None
         if days_left and days_left > 0:
             need = (goal - lt) / days_left
-            bits.append(f"needs ~{_int(need)}/day to finish, did {_int(imp_1d)} yesterday"
-                        + (" — catching up" if imp_1d >= need else ""))
+            catching_up = rate >= need
+            short = goal - lt - rate * days_left
+            bits.append(f"needs {_k(need)}/day, averaging {_k(rate)}" + (" — catching up" if catching_up else ""))
         if end:
             bits.append(f"ends {_day(end)}")
-        short = [f"{_k(lt)} of {_k(goal)}"]
-        catching_up = False
-        if days_left and days_left > 0:
-            need = (goal - lt) / days_left
-            catching_up = imp_1d >= need
-            short.append(f"needs {_k(need)}/day, did {_k(imp_1d)} yesterday"
-                         + (" — catching up" if catching_up else ""))
-        if end:
-            short.append(f"ends {_day(end)}")
+        usd = money(short) if short and short > 0 else None
+        if usd:
+            bits.append(f"~{_usd(usd)} at risk")
         add("behind", "critical" if band_ == "red" and not catching_up else "watch",
-            " · ".join([f"Pacing {p:.0f}%"] + bits),
-            value=f"{p:.0f}%", sub="pace", detail=" · ".join(short))
-    elif has_goal and not sponsor and not goal_met and in_flight and days_left:
-        proj = landing_projection(goal, lt, imp_1d, days_left)
-        if (proj and landing_at_risk(days_left, proj["projected_pct"], threshold_pct=r["landing_flag_pct"])
-                and days_in >= r["min_flight_days_for_pace"]):
+            f"Pacing {p:.0f}% · " + " · ".join(bits), value=f"{p:.0f}%", sub="pace",
+            detail=" · ".join(bits), usd=usd)
+    elif graded and days_left and days_in >= r["min_flight_days_for_pace"]:
+        proj = landing_projection(goal, lt, rate, days_left)
+        if proj and landing_at_risk(days_left, proj["projected_pct"], threshold_pct=r["landing_flag_pct"]):
+            usd = money(proj["short"])
             add("behind", "watch",
-                f"Ends {_day(end)} — at yesterday's rate it lands at {proj['projected_pct']:.0f}% of goal "
-                f"(~{_int(proj['short'])} short)",
+                f"Ends {_day(end)} — at the recent rate it lands at {proj['projected_pct']:.0f}% of goal",
                 value=f"{proj['projected_pct']:.0f}%", sub="projected",
-                detail=f"Ends {_day(end)} · at yesterday's rate ~{_k(proj['short'])} short of goal")
-    if pace_ok and p > r["ahead_pct"]:
-        add("ahead", "watch", f"Pacing {p:.0f}% — will reach goal before it ends {_day(end)}",
-            value=f"{p:.0f}%", sub="pace",
-            detail=f"{_k(lt)} of {_k(goal)} · reaches goal before it ends {_day(end)}")
+                detail=f"Ends {_day(end)} · at {_k(rate)}/day ~{_k(proj['short'])} short"
+                       + (f" · ~{_usd(usd)} at risk" if usd else ""), usd=usd)
 
-    # Quality: below benchmark (lifetime) or a sharp drop yesterday.
+    # Delivering too fast: the setting (ASAP) or the arithmetic (runs out early).
+    runout = None
+    if graded and end and rate > 0:
+        reach = data_day + timedelta(days=math.ceil((goal - lt) / rate))
+        early = (end - reach).days
+        if early > r["runout_early_days"]:
+            runout = (reach, early)
+    window_ok = start is not None and start <= data_day + timedelta(days=r["gam_window_days"]) \
+        and (end is None or end > data_day)
+    if asap and has_goal and not sponsor and not goal_met and window_ok:
+        tail = (f" · at {_k(rate)}/day it reaches goal {_day(runout[0])}, {runout[1]} days before it ends"
+                if runout else "")
+        add("asap", "critical", "Set to deliver as fast as possible — it will use up its goal early" + tail,
+            value="ASAP", sub="delivery", detail="Delivery set to “As fast as possible”" + tail)
+    elif runout:
+        setting = {"FRONTLOADED": " (Frontloaded)", "EVENLY": ""}.get(str(gam.get("delivery_rate") or ""), "")
+        add("runout", "watch",
+            f"At {_k(rate)}/day it reaches goal {_day(runout[0])}, {runout[1]} days before it ends {_day(end)}",
+            value=f"{runout[0]:%b} {runout[0].day}", sub="hits goal",
+            detail=f"At {_k(rate)}/day{setting} it reaches goal {runout[1]} days before it ends {_day(end)}, "
+                   "then stops serving")
+
+    # Quality: a sharp drop yesterday, or lifetime far below benchmark.
     def drop_pp(num, den, prior, min_den, pp):
         n, d = _num(row.get(num)), _num(row.get(den))
         pr = _num(prior)
@@ -1777,14 +1853,11 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
                   r["view_min_measurable_1d"], r["view_drop_pp"])
     if view_ok and dv_:
         add("viewability", "watch", f"Viewability fell to {dv_[0]:.0f}% yesterday (was {dv_[1]:.0f}%)",
-            value=f"{dv_[0]:.0f}%", sub=f"was {dv_[1]:.0f}%",
-            detail=f"Down {dv_[1] - dv_[0]:.0f} pts yesterday")
+            value=f"{dv_[0]:.0f}%", sub=f"was {dv_[1]:.0f}%", detail=f"Viewability down {dv_[1] - dv_[0]:.0f} pts yesterday")
     elif (view_ok and vt and not math.isnan(v) and v < float(vt) * r["view_floor_ratio"]
           and _num(row.get("lifetime_measurable_imps")) >= r["view_min_measurable_lt"]):
-        add("viewability", "watch", f"Viewability {v:.0f}% (benchmark {float(vt):.0f}%)" if vt
-            else f"Viewability {v:.0f}%", value=f"{v:.0f}%",
-            sub=f"bench {float(vt):.0f}%" if vt else "viewable",
-            detail="Under half the benchmark, lifetime")
+        add("viewability", "watch", f"Viewability {v:.0f}% (benchmark {float(vt):.0f}%)",
+            value=f"{v:.0f}%", sub=f"bench {float(vt):.0f}%", detail="Viewability under half the benchmark, lifetime")
 
     ci, cc, cp = _num(row.get("impressions_1d")), _num(row.get("clicks_1d")), _num(row.get("ctr_prior"))
     if (in_flight and not math.isnan(ci) and ci >= r["ctr_min_imps_1d"] and not math.isnan(cc)
@@ -1792,31 +1865,31 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
             and cc / ci * 100 <= cp * r["ctr_drop_ratio"]):
         add("ctr", "watch", f"CTR fell to {cc / ci * 100:.2f}% yesterday (was {cp:.2f}%)",
             value=f"{cc / ci * 100:.2f}%", sub=f"was {cp:.2f}%",
-            detail=f"Halved yesterday · {_int(cc)} clicks on {_k(ci)}")
+            detail=f"CTR halved yesterday · {_int(cc)} clicks on {_k(ci)}")
 
     if row.get("is_video"):
         dvc = drop_pp("video_completes_1d", "video_starts_1d", row.get("vcr_prior"),
                       r["vcr_min_starts_1d"], r["vcr_drop_pp"])
         if in_flight and dvc:
             add("vcr", "watch", f"Completion rate fell to {dvc[0]:.0f}% yesterday (was {dvc[1]:.0f}%)",
-                value=f"{dvc[0]:.0f}%", sub=f"was {dvc[1]:.0f}%",
-                detail=f"Down {dvc[1] - dvc[0]:.0f} pts yesterday")
+                value=f"{dvc[0]:.0f}%", sub=f"was {dvc[1]:.0f}%", detail=f"Completion down {dvc[1] - dvc[0]:.0f} pts yesterday")
 
     s = _num(row.get("sivt"))
     mon = _num(row.get("ivt_monitored"))
-    ivt_volume_ok = math.isnan(mon) or mon >= r["ivt_min_monitored"]
-    if in_flight and row.get("sivt_band") == "red" and not math.isnan(s) and ivt_volume_ok:
-        add("ivt", "critical", f"Sophisticated invalid traffic {s:.1f}% (DV; over 3%)",
-            value=f"{s:.1f}%", sub="SIVT", detail="Sophisticated invalid traffic (DV) · limit 3%")
+    if (in_flight and row.get("sivt_band") == "red" and not math.isnan(s)
+            and (math.isnan(mon) or mon >= r["ivt_min_monitored"])):
+        add("ivt", "critical" if s >= r["ivt_critical_pct"] else "watch",
+            f"Sophisticated invalid traffic {s:.1f}% (DoubleVerify)",
+            value=f"{s:.1f}%", sub="SIVT", detail="Sophisticated invalid traffic (DoubleVerify)")
 
-    if row.get("gam"):
-        extra = gam_line_issues(row["gam"], row, data_day, r)
-        if status == "Needs creatives":  # already said by the not-live row
-            extra = [i for i in extra if i["kind"] != "creatives"]
-        out += extra
+    if gam:
+        for i in gam_line_issues(gam, row, data_day, r):
+            if i["kind"] == "creatives" and status == "Needs creatives":
+                continue  # the not-live row already says it
+            add(**{k: i[k] for k in ("kind", "severity", "text", "value", "sub", "detail")},
+                usd=i.get("usd"), confirm=i.get("confirm", False))
 
-    order = {k: i for i, (k, _) in enumerate(DIGEST_KINDS)}
-    return sorted(out, key=lambda x: order[x["kind"]])
+    return sorted(out, key=lambda x: KIND_RANK[x["kind"]])
 
 
 def _size(w, h) -> str:
@@ -1829,8 +1902,8 @@ def creative_gaps(placeholders: list[dict], licas: list[dict]) -> dict:
     ``placeholders``: [{w, h, size_type}] (GAM creativePlaceholders).
     ``licas``: [{status, sizes: [(w, h)]}] — sizes are the LICA's override
     sizes, else the creative's own size. Native and 1x1 (out-of-page /
-    interstitial) placeholders, and video lines, can't be matched by pixel
-    size, so for them any active creative counts.
+    interstitial) placeholders can't be matched by pixel size, so for them
+    any active creative counts.
 
     Returns {"active": n, "inactive": n, "missing": ["728x90", …]}."""
     active = [x for x in licas if str(x.get("status")) == "ACTIVE"]
@@ -1849,22 +1922,25 @@ def creative_gaps(placeholders: list[dict], licas: list[dict]) -> dict:
 def gam_line_issues(gam: dict, row: dict, data_day: date, rules: dict | None = None) -> list[dict]:
     """Issues from a live GAM read of one line (direct_digest.gam_checks):
     creatives and the delivery forecast. ``gam`` = {placeholders, licas,
-    video: bool, skip_inventory_check: bool, forecast: {predicted, delivered}
-    | None}. Only lines not yet over and starting within ``gam_window_days``."""
+    video, skip_inventory_check, delivery_rate, notes, forecast: {predicted,
+    delivered} | None}. Only lines not yet over and starting within
+    ``gam_window_days``. Forecast issues carry ``confirm`` (two days running)."""
     r = {**DIGEST_DEFAULTS, **(rules or {})}
     out = []
     start, end = _d(row.get("start_date")), _d(row.get("end_date"))
     if start is None or (end is not None and end <= data_day) or start > data_day + timedelta(days=r["gam_window_days"]):
         return out
-    soon = start <= data_day + timedelta(days=2)  # running, or starts today/tomorrow
+    soon = start <= data_day + timedelta(days=1)  # running, or starts today
     when = "it is running" if start <= data_day else f"it starts {_day(start)}"
 
     g = creative_gaps(gam.get("placeholders") or [], gam.get("licas") or [])
-    if g["active"] == 0:
+    if "licas" not in gam:  # the read didn't cover creatives: say nothing about them
+        pass
+    elif g["active"] == 0:
         extra = f" ({g['inactive']} inactive)" if g["inactive"] else ""
         out.append({"kind": "creatives", "severity": "critical" if soon else "watch",
                     "text": f"No active creatives{extra} and {when}",
-                    "value": "0", "sub": "creatives", "detail": f"No active creative{extra} — {when}"})
+                    "value": "0", "sub": "creatives", "detail": f"No active creative{extra}"})
     elif g["missing"] and not gam.get("video"):
         sizes = ", ".join(g["missing"])
         out.append({"kind": "creatives", "severity": "watch",
@@ -1873,19 +1949,139 @@ def gam_line_issues(gam: dict, row: dict, data_day: date, rules: dict | None = N
                     "detail": f"No active creative for {sizes}"})
 
     f = gam.get("forecast") or {}
-    goal = _num(row.get("impressions_goal"))
+    goal, cpm = _num(row.get("impressions_goal")), _num(row.get("cpm_rate"))
     sponsor = str(row.get("line_item_type") or "").upper() == "SPONSORSHIP"
     pred, done = _num(f.get("predicted")), _num(f.get("delivered"))
     if (f and not sponsor and not gam.get("skip_inventory_check") and not math.isnan(goal) and goal > 0
             and not math.isnan(pred)):
         done = 0.0 if math.isnan(done) else done
         pct = (done + pred) / goal * 100
-        if pct < r["forecast_flag_pct"]:
+        late = end is not None and (end - data_day).days <= r["forecast_late_days"]
+        if pct < (r["forecast_late_pct"] if late else r["forecast_flag_pct"]):
+            short = goal - done - pred
+            usd = None if math.isnan(cpm) else short * cpm / 1000
             out.append({"kind": "overbooked",
-                        "severity": "critical" if pct < r["forecast_critical_pct"] else "watch",
-                        "text": f"GAM forecasts {pct:.0f}% of goal (~{_int(goal - done - pred)} short) — "
+                        "severity": "critical" if (pct < r["forecast_critical_pct"] and soon) else "watch",
+                        "text": f"GAM forecasts {pct:.0f}% of goal (~{_int(short)} short) — "
                                 "overbooked or targeting too narrow",
                         "value": f"{pct:.0f}%", "sub": "forecast",
-                        "detail": f"GAM forecast ~{_k(goal - done - pred)} short of goal · "
-                                  "overbooked or targeting too narrow"})
+                        "detail": f"GAM forecast ~{_k(short)} short"
+                                  + (f" (~{_usd(usd)})" if usd else "") + " · overbooked or targeting too narrow",
+                        "usd": usd, "confirm": True})
+    return out
+
+
+# ── Digest rows: merge per line, add day-to-day memory ──────────────────
+
+def issue_streaks(today: set, history: dict) -> dict:
+    """``today``: {(line_id, kind)} flagged now. ``history``: {run_day:
+    {(line_id, kind)}} from earlier runs (any days, weekends skipped
+    naturally). Returns {key: n} — 1 = new today, n = flagged on this run
+    and the n-1 runs before it without a gap."""
+    days = sorted(history, reverse=True)
+    out = {}
+    for key in today:
+        n = 1
+        for d in days:
+            if key in history[d]:
+                n += 1
+            else:
+                break
+        out[key] = n
+    return out
+
+
+def digest_rows(found: list[dict], history: dict, live_ids: set | None = None,
+                changes: dict | None = None, rules: dict | None = None) -> dict:
+    """Shape the email: one row per (section, line), its issues merged.
+
+    ``found``: [{row, issues}] from direct_line_issues. ``history``: as for
+    issue_streaks. Issues marked ``confirm`` are dropped unless the previous
+    run also had them (a one-day forecast dip is noise). ``live_ids``: lines
+    still running or upcoming — a line that simply ended isn't "fixed".
+
+    Returns {"sections": [(key, title, help, [row…])], "new": n, "open": n,
+    "fixed": [line_id…], "first_run": bool} where a row is {row, issues,
+    severity, streak, escalated, changes, usd, no_charge}. A Watch row open
+    ``escalate_after_runs`` runs in a row is escalated to Act today: an
+    ignored problem keeps getting louder, not quieter. ``changes``: {line_id:
+    ["status Paused → Delivering", …]} from snapshot_changes. Inside a
+    section: Act today first, then dollars at risk, paid before no-charge."""
+    esc = int((rules or {}).get("escalate_after_runs") or DIGEST_DEFAULTS["escalate_after_runs"])
+    changes = changes or {}
+    prev = history[max(history)] if history else set()
+    kept = []
+    for f in found:
+        lid = str(f["row"].get("line_item_id"))
+        issues = [i for i in f["issues"] if not i.get("confirm") or (lid, i["kind"]) in prev]
+        if issues:
+            kept.append({"row": f["row"], "issues": issues, "lid": lid})
+    keys = {(f["lid"], i["kind"]) for f in kept for i in f["issues"]}
+    streak = issue_streaks(keys, history)
+    rows: dict[str, list] = {k: [] for k, _, _ in DIGEST_SECTIONS}
+    line_streak: dict[str, int] = {}
+    for f in kept:
+        by_sec: dict[str, list] = {}
+        for i in f["issues"]:
+            by_sec.setdefault(i["section"], []).append(i)
+        for sec, issues in by_sec.items():
+            st = max(streak[(f["lid"], i["kind"])] for i in issues)
+            usds = [i["usd"] for i in issues if i.get("usd")]
+            cpm = _num(f["row"].get("cpm_rate"))
+            crit = any(i["severity"] == "critical" for i in issues)
+            rows[sec].append({"row": f["row"], "issues": issues, "streak": st,
+                              "severity": "critical" if (crit or st >= esc) else "watch",
+                              "escalated": not crit and st >= esc,
+                              "changes": changes.get(f["lid"], []),
+                              "usd": max(usds) if usds else 0.0, "no_charge": cpm == 0})
+        line_streak[f["lid"]] = max(streak[(f["lid"], i["kind"])] for i in f["issues"])
+    for sec in rows:
+        rows[sec].sort(key=lambda x: (x["severity"] != "critical", x["no_charge"], -x["usd"], -x["streak"]))
+    flagged_now = {f["lid"] for f in kept}
+    fixed = {lid for lid, _ in prev} - flagged_now
+    if live_ids is not None:
+        fixed &= {str(x) for x in live_ids}
+    return {"sections": [(k, t, h, rows[k]) for k, t, h in DIGEST_SECTIONS if rows[k]],
+            "new": sum(1 for s in line_streak.values() if s == 1),
+            "open": sum(1 for s in line_streak.values() if s > 1),
+            "fixed": sorted(fixed), "first_run": not history, "lines": len(kept)}
+
+
+# What the email remembers about each line's GAM setup between runs.
+SNAPSHOT_FIELDS = [("status", "status"), ("start", "start"), ("end", "end"), ("goal", "goal"),
+                   ("priority", "priority"), ("delivery_rate", "delivery"), ("active_creatives", "active creatives"),
+                   ("sizes", "sizes with creatives"), ("targeting", "targeting")]
+
+
+def gam_snapshot(gam: dict) -> dict:
+    """The comparable part of a live GAM read (direct_digest.gam_checks)."""
+    licas = gam.get("licas") or []
+    active = [x for x in licas if str(x.get("status")) == "ACTIVE"]
+    return {"status": gam.get("status"), "start": gam.get("start"), "end": gam.get("end"),
+            "goal": gam.get("goal"), "priority": gam.get("priority"),
+            "delivery_rate": gam.get("delivery_rate"), "active_creatives": len(active),
+            "sizes": ",".join(sorted({_size(w, h) for x in active for (w, h) in (x.get("sizes") or [])})),
+            "targeting": gam.get("targeting_hash"), "modified": gam.get("modified")}
+
+
+def snapshot_changes(prev: dict | None, cur: dict | None) -> list[str]:
+    """Human-readable differences between two gam_snapshot()s of one line:
+    ["status PAUSED → DELIVERING", "end 2026-12-15 → 2026-12-31", …]. Every
+    change is reported, helpful or not — the email says what was done and
+    lets the still-open flag say whether it worked."""
+    if not prev or not cur:
+        return []
+    out = []
+    for key, label in SNAPSHOT_FIELDS:
+        a, b = prev.get(key), cur.get(key)
+        if a == b or (a in (None, "") and b in (None, "")):
+            continue
+        if key == "targeting":
+            out.append("targeting changed")
+        elif key == "goal" and isinstance(a, (int, float)) and isinstance(b, (int, float)):
+            out.append(f"goal {_k(a)} → {_k(b)}")
+        else:
+            out.append(f"{label} {a if a not in (None, '') else '—'} → {b if b not in (None, '') else '—'}")
+    if not out and prev.get("modified") != cur.get("modified") and cur.get("modified"):
+        out.append("edited (no change to the fields this email tracks)")
     return out

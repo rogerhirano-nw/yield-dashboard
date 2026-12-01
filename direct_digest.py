@@ -27,9 +27,11 @@ AGENTMAIL_INBOX_ID; DIRECT_DIGEST_TO (comma list; default Roger only).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import json
 import logging
+import math
 import os
 import sys
 import time
@@ -140,6 +142,14 @@ def _gam_all(svc, method, where):
         sb.offset += 500
 
 
+def _gam_date(v, with_time: bool = False) -> str | None:
+    if v is None or getattr(v, "date", None) is None:
+        return None
+    d = v.date
+    out = f"{d.year:04d}-{d.month:02d}-{d.day:02d}"
+    return f"{out} {v.hour:02d}:{v.minute:02d}" if with_time else out
+
+
 def gam_checks(line_ids: list[str]) -> dict[str, dict]:
     """{line_item_id: {placeholders, licas, video, skip_inventory_check,
     forecast}} from GAM for these lines. Read-only."""
@@ -155,12 +165,23 @@ def gam_checks(line_ids: list[str]) -> dict[str, dict]:
     for i in range(0, len(ids), 300):
         chunk = ",".join(map(str, ids[i:i + 300]))
         for li in _gam_all(li_svc, "getLineItemsByStatement", f"id IN ({chunk})"):
+            goal = getattr(getattr(li, "primaryGoal", None), "units", None)
             out[str(li.id)] = {
                 "placeholders": [{"w": p.size.width, "h": p.size.height, "size_type": p.creativeSizeType}
                                  for p in (li.creativePlaceholders or [])],
                 "licas": [], "video": str(li.environmentType) == "VIDEO_PLAYER",
                 "skip_inventory_check": bool(getattr(li, "skipInventoryCheck", False)),
                 "forecast": None,
+                # For the ASAP rule and the day-to-day change report.
+                "delivery_rate": str(getattr(li, "deliveryRateType", "") or ""),
+                "notes": str(getattr(li, "notes", "") or ""),
+                "status": str(getattr(li, "status", "") or ""),
+                "start": _gam_date(getattr(li, "startDateTime", None)),
+                "end": None if getattr(li, "unlimitedEndDateTime", False) else _gam_date(getattr(li, "endDateTime", None)),
+                "goal": int(goal) if goal not in (None, -1) else None,
+                "priority": getattr(li, "priority", None),
+                "targeting_hash": hashlib.sha1(str(getattr(li, "targeting", "")).encode()).hexdigest()[:12],
+                "modified": _gam_date(getattr(li, "lastModifiedDateTime", None), with_time=True),
             }
     # LICAs in small batches, retried: GAM answers a long lineItemId IN (...)
     # with a bare SERVER_ERROR now and then.
@@ -226,15 +247,6 @@ def collect(df: pd.DataFrame, day: date, cfg: dict, gam: dict | None = None) -> 
     return out, checked
 
 
-def at_stake(row: dict) -> float:
-    """Dollars of undelivered goal (sorts the biggest problems first)."""
-    g, lt, cpm = (dl._num(row.get(k)) for k in ("impressions_goal", "lifetime_impressions_delivered", "cpm_rate"))
-    if any(pd.isna(x) for x in (g, lt, cpm)):
-        rev = dl._num(row.get("revenue"))
-        return 0.0 if pd.isna(rev) else rev / 1000
-    return max(g - lt, 0) * cpm / 1000
-
-
 # ── rendering ───────────────────────────────────────────────────────────
 def _label(row: dict) -> str:
     name = row.get("display_name") or row.get("line_item_name") or row.get("line_item_id")
@@ -257,14 +269,40 @@ def _gam_url(row: dict, network: str) -> str | None:
             f"line_item_id={row.get('line_item_id')}")
 
 
-def subject(found: list[dict], day: date) -> str:
-    crit = sum(any(i["severity"] == "critical" for i in f["issues"]) for f in found)
+# Same look as the sellers' Daily Performance Report (seller-comms
+# templates/campaign_status.html.j2 + campaign_status/colors.py), so ad ops
+# mail reads as one family. Its Outlook rules apply: no margin, border
+# longhands, bgcolor + inline background on every colored cell, no CSS
+# variables / flex / web fonts, symbols as HTML entities.
+C = {"page": "#e5e7eb", "body": "#ffffff", "header": "#0a0a0a", "section": "#fafbfc",
+     "divider": "#e5e7eb", "divider_in": "#f3f4f6", "text": "#0a0a0a", "text2": "#6b7280",
+     "label": "#9ca3af", "inv": "#ffffff", "inv_muted": "#9ca3af", "link": "#374151",
+     "critical": "#dc2626", "watch": "#b45309",
+     "att_bg": "#fef3c7", "att_border": "#fde68a", "att_fg": "#78350f",
+     "crit_chip_bg": "#fee2e2", "crit_chip_fg": "#991b1b", "watch_chip_bg": "#fef3c7", "watch_chip_fg": "#92400e"}
+FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
+
+
+def _s(x) -> str:
+    return "" if x is None or (isinstance(x, float) and math.isnan(x)) or x is pd.NA else str(x)
+
+
+def _owner(row: dict, cfg: dict) -> str:
+    am = dl.account_manager_for(row.get("seller_ae"), cfg.get("ae_names") or {}, cfg.get("account_managers") or {})
+    return f"AM {am}" if am else "AM unassigned"
+
+
+def subject(dg: dict, day: date) -> str:
     when = f"{day:%a %b} {day.day}"
-    if not found:
-        return f"Direct campaigns — ✅ nothing to flag ({when})"
-    lines = f"{len(found)} line{'s' if len(found) != 1 else ''}"
-    tail = f", {crit} to act on today" if crit else ""
-    return f"Direct campaigns — {lines} to look at{tail} ({when})"
+    secs = {k: rows for k, _, _, rows in dg["sections"]}
+    fix = len(secs.get("fix", []))
+    if not dg["sections"]:
+        return f"Direct check — ✅ nothing to flag ({when})"
+    bits = [f"{fix} to fix in GAM"] if fix else []
+    bits.append(f"{dg['new']} new" if not dg["first_run"] else f"{dg['lines']} lines flagged")
+    if dg["open"]:
+        bits.append(f"{dg['open']} still open")
+    return f"Direct check — {', '.join(bits)} ({when})"
 
 
 def _stale_note(day: date, today: date) -> str | None:
@@ -274,163 +312,264 @@ def _stale_note(day: date, today: date) -> str | None:
             f"so delivery gaps may be the pull, not the campaign. Check the health email.")
 
 
-# Paper tokens (next/web/src/index.css), flattened to solid hex: Outlook
-# ignores rgba() and CSS variables.
-C = {"page": "#fefcf6", "card": "#ffffff", "tint": "#f6f2e6", "border": "#e7e0c9",
-     "text": "#1f1e19", "text2": "#57564f", "muted": "#8c887b", "brand": "#e91d0c",
-     "critical": "#c41608", "critical_bg": "#fde8e6", "warning": "#8a6d00", "warning_bg": "#f8efcc"}
-SANS = "'Franklin Gothic Book','Libre Franklin','Helvetica Neue',Helvetica,Arial,sans-serif"
-SERIF = "Georgia,'Times New Roman',serif"
-SHORT_TILE = {"Behind pace / won't hit goal": "Behind pace", "Overbooked (GAM forecast)": "Overbooked",
-              "Missing creatives": "Creatives", "Not set to deliver": "Not live",
-              "Video completion": "Completion", "Invalid traffic": "Invalid traffic"}
-SHORT = {"no_delivery": "No delivery", "not_live": "Not live", "creatives": "Creatives",
-         "overbooked": "Overbooked", "behind": "Pace", "viewability": "Viewability", "ctr": "CTR", "vcr": "Completion", "ivt": "IVT", "ahead": "Ahead"}
+def _age(r: dict) -> str:
+    if r["streak"] <= 1:
+        return "New"
+    return f"Day {r['streak']}" + (" — escalated" if r["escalated"] else ", still open")
 
 
-def by_priority(found: list[dict]) -> list[tuple[str, list[dict]]]:
-    """[("critical", lines), ("watch", lines)]: each line once, in the group of
-    its worst issue; inside a group, the most issues-weighted money first."""
-    groups = {"critical": [], "watch": []}
-    for f in found:
-        groups["critical" if any(i["severity"] == "critical" for i in f["issues"]) else "watch"].append(f)
-    rank = {k: n for n, (k, _) in enumerate(dl.DIGEST_KINDS)}
-    for g in groups.values():
-        g.sort(key=lambda f: (min(rank[i["kind"]] for i in f["issues"]), -at_stake(f["row"])))
-    return [(k, v) for k, v in groups.items() if v]
-
-
-def counts(found: list[dict]) -> list[tuple[str, int]]:
-    return [(title, n) for kind, title in dl.DIGEST_KINDS
-            if (n := sum(any(i["kind"] == kind for i in f["issues"]) for f in found))]
-
-
-def _button(url: str) -> str:
-    """Outlook-safe ("bulletproof") button: a filled table cell around the link."""
-    return ('<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="right"><tr>'
-            f'<td bgcolor="{C["card"]}" style="background:{C["card"]};border:1px solid {C["text"]};border-radius:4px">'
-            f'<a href="{html.escape(url)}" target="_blank" style="display:inline-block;padding:6px 11px;'
-            f'font-family:{SANS};font-size:12px;font-weight:bold;line-height:14px;color:{C["text"]};'
-            'text-decoration:none;white-space:nowrap">Open in GAM&nbsp;&rarr;</a></td></tr></table>')
-
-
-def render_text(found, checked, day, today, network, notes=()) -> str:
-    out = [f"Direct campaigns — data through {day:%A %b} {day.day}",
-           f"{len(found)} of {checked} Direct line items need a look."]
+def render_text(dg, checked, day, today, network, cfg, lookup, notes=()) -> str:
+    out = [f"Direct campaign check — data through {day:%A %b} {day.day}"]
+    out.append("First run: from tomorrow each row says whether it's new or still open." if dg["first_run"] else
+               f"{dg['new']} new · {dg['open']} still open · {len(dg['fixed'])} fixed since last run · "
+               f"{checked} lines checked")
     for note in [_stale_note(day, today), *notes]:
         if note:
             out += ["", "! " + note]
-    if found:
-        out += ["", " · ".join(f"{t} {n}" for t, n in counts(found))]
-    for sev, lines in by_priority(found):
-        out += ["", SEVERITY[sev].upper(), ""]
-        for f in lines:
-            row = f["row"]
-            out.append(f"{_label(row)}  ({_meta(row)})")
-            for i in f["issues"]:
-                out.append(f"   - {i['text']}")
+    for key, title, help_, rows in dg["sections"]:
+        out += ["", f"{title.upper()} ({len(rows)})", f"  {help_}"]
+        for r in rows:
+            row = r["row"]
+            out.append(f"  [{SEVERITY[r['severity']]} · {_age(r)}] {_label(row)}"
+                       + ("  (no charge)" if r["no_charge"] else ""))
+            for i in r["issues"]:
+                out.append(f"      - {dl.KIND_LABEL[i['kind']]}: {i['text']}")
+            if r["changes"]:
+                out.append(f"      Changed in GAM since last run: {'; '.join(r['changes'])}")
             url = _gam_url(row, network)
-            if url:
-                out.append(f"     Open in GAM: {url}")
-            out.append("")
-    out += [f"Dashboard: {DASHBOARD_URL}"]
+            out.append(f"      {_owner(row, cfg)} · {_meta(row)}" + (f" · {url}" if url else ""))
+    if dg["fixed"]:
+        out += ["", f"FIXED SINCE LAST RUN ({len(dg['fixed'])})"]
+        for lid in dg["fixed"]:
+            row = lookup.get(lid, {"line_item_id": lid})
+            ch = dg.get("fixed_changes", {}).get(lid) or []
+            out.append(f"  {_label(row)}" + (f" — {'; '.join(ch)}" if ch else ""))
+    out += ["", f"Dashboard: {DASHBOARD_URL}"]
     return "\n".join(out).rstrip() + "\n"
 
 
-def render_html(found, checked, day, today, network, notes=()) -> str:
+def _bg(color: str) -> str:
+    return f'bgcolor="{color}" style="background-color:{color};'
+
+
+def _border(sides="top right bottom left", color=None) -> str:
+    color = color or C["divider"]
+    return " ".join(f"border-{s}-width:1px; border-{s}-style:solid; border-{s}-color:{color};" for s in sides.split())
+
+
+def _radius(r: int) -> str:
+    return (f"border-top-left-radius:{r}px; border-top-right-radius:{r}px; "
+            f"border-bottom-left-radius:{r}px; border-bottom-right-radius:{r}px;")
+
+
+def _tag(label: str, bg: str, fg: str) -> str:
+    return (f'<span style="display:inline-block; background-color:{bg}; color:{fg}; font-size:9px; '
+            f'font-weight:700; letter-spacing:0.6px; padding-top:2px; padding-right:6px; padding-bottom:2px; '
+            f'padding-left:6px; {_radius(3)} text-transform:uppercase; white-space:nowrap;">{label}</span>')
+
+
+def _button(url: str) -> str:
+    """Small outlined table-cell button (Outlook keeps the shape)."""
+    return ('<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="right"><tr>'
+            f'<td {_bg(C["body"])} {_border(color="#d1d5db")} {_radius(4)}">'
+            f'<a href="{html.escape(url)}" target="_blank" style="display:inline-block; padding-top:5px; '
+            f'padding-right:9px; padding-bottom:5px; padding-left:9px; font-family:{FONT}; font-size:11px; '
+            f'font-weight:600; line-height:13px; color:{C["link"]}; text-decoration:none; white-space:nowrap;">'
+            'GAM &rarr;</a></td></tr></table>')
+
+
+def _row_html(r: dict, network: str, cfg: dict, first: bool) -> str:
     e = html.escape
-    n_crit = sum(any(i["severity"] == "critical" for i in f["issues"]) for f in found)
-    t = f"font-family:{SANS};"
-    p = [f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
-         f'bgcolor="{C["page"]}" style="background:{C["page"]}"><tr><td align="center" style="padding:24px 12px">',
-         f'<table role="presentation" width="680" cellpadding="0" cellspacing="0" border="0" '
-         f'style="width:100%;max-width:680px;{t}color:{C["text"]}">']
+    row, issues = r["row"], r["issues"]
+    col = C["critical"] if r["severity"] == "critical" else C["watch"]
+    head = issues[0]
+    tags = []
+    if r["streak"] <= 1:
+        tags.append(_tag("New", "#dbeafe", "#1e40af"))
+    else:
+        loud = r["escalated"] or r["streak"] >= 3
+        tags.append(_tag(f"Day {r['streak']}" + (" &middot; escalated" if r["escalated"] else ""),
+                         C["crit_chip_bg"] if loud else "#ececef", C["crit_chip_fg"] if loud else "#5f5f64"))
+    if r["no_charge"]:
+        tags.append(_tag("No charge", "#dcfce7", "#15803d"))
+    lines = []
+    for i in issues:
+        lines.append(f'<div style="color:{C["text2"]}; font-size:12px; line-height:17px; padding-top:2px;">'
+                     f'<strong style="color:{C["link"]};">{e(dl.KIND_LABEL[i["kind"]])}</strong> '
+                     f'&middot; {e(i.get("detail") or i["text"])}</div>')
+    if r["changes"]:
+        lines.append(f'<div style="color:#1e40af; font-size:12px; line-height:17px; padding-top:3px;">'
+                     f'&#8635; Changed in GAM since last run: {e("; ".join(r["changes"]))}</div>')
+    meta = " &middot; ".join(x for x in (e(_owner(row, cfg)), e(_s(row.get("seller_ae"))),
+                                         e(_s(row.get("ad_format"))), f"LI {e(_s(row.get('line_item_id')))}") if x)
+    url = _gam_url(row, network)
+    top = "" if first else _border("top", C["divider_in"])
+    return (
+        f'<tr><td style="padding:0; {top}"><table role="presentation" cellpadding="0" cellspacing="0" border="0" '
+        'width="100%" style="table-layout:fixed;"><tr>'
+        f'<td valign="top" style="padding-top:11px; padding-right:10px; padding-bottom:11px; padding-left:14px; '
+        f'word-wrap:break-word;">'
+        f'<div style="color:{C["text"]}; font-size:13px; font-weight:600; line-height:18px;">{e(_label(row))}'
+        f'&nbsp; {" ".join(tags)}</div>'
+        + "".join(lines)
+        + f'<div style="color:{C["label"]}; font-size:10.5px; padding-top:4px;">{meta}</div></td>'
+        f'<td valign="top" align="right" width="80" style="padding-top:10px; padding-right:12px; padding-bottom:10px;">'
+        f'<div style="color:{col}; font-size:16px; font-weight:700; line-height:20px; white-space:nowrap;">'
+        f'{e(head.get("value") or "")}</div>'
+        f'<div style="color:{C["label"]}; font-size:10px; white-space:nowrap; padding-bottom:6px;">'
+        f'{e(head.get("sub") or "")}</div>'
+        + (_button(url) if url else "")
+        + '</td></tr></table></td></tr>')
 
-    # Masthead: brand red only as chrome (the eyebrow tick).
-    p.append(
-        f'<tr><td style="padding:0 0 4px;{t}font-size:11px;font-weight:bold;letter-spacing:1px;'
-        f'text-transform:uppercase;color:{C["text2"]}">'
-        f'<span style="display:inline-block;width:7px;height:7px;background:{C["brand"]};margin-right:6px">'
-        f'</span>Ad Ops · Direct campaigns · {day:%a %b} {day.day}</td></tr>')
-    head = (f"{len(found)} line item{'s' if len(found) != 1 else ''} need{'s' if len(found) == 1 else ''} a look"
-            if found else "Nothing to flag today")
-    sub = (f"{n_crit} to act on today · " if n_crit else "") + f"{checked} Direct lines checked"
-    p.append(f'<tr><td style="padding:2px 0 2px;font-family:{SERIF};font-size:28px;line-height:34px;'
-             f'color:{C["text"]}">{e(head)}</td></tr>')
-    p.append(f'<tr><td style="padding:0 0 18px;{t}font-size:13px;color:{C["text2"]}">{e(sub)}</td></tr>')
 
-    for note in [_stale_note(day, today), *notes]:
-        if not note:
-            continue
-        p.append(f'<tr><td style="padding:10px 12px;background:{C["warning_bg"]};{t}font-size:13px;'
-                 f'color:{C["warning"]}">{e(note)}</td></tr><tr><td height="14"></td></tr>')
+def render_html(dg, checked, day, today, network, cfg, lookup, notes=()) -> str:
+    e = html.escape
+    pad = "padding-right:28px; padding-left:28px;"
+    p = [f'<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" {_bg(C["page"])} '
+         f'font-family:{FONT}; color:#1a1a1a;"><tr><td align="center" style="padding-top:24px; padding-right:12px; '
+         'padding-bottom:24px; padding-left:12px;">',
+         f'<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="640" {_bg(C["body"])} '
+         f'max-width:640px; width:100%; {_radius(8)}">']
+    p.append(f'<tr><td {_bg(C["header"])} padding-top:20px; padding-bottom:20px; {pad}">'
+             '<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"><tr>'
+             f'<td style="color:{C["inv"]}; font-size:11px; font-weight:600; letter-spacing:1.5px; '
+             'text-transform:uppercase;">Newsweek &middot; Ad Ops</td>'
+             f'<td align="right" style="color:{C["inv_muted"]}; font-size:11px; font-weight:500;">'
+             f'{today:%a, %b} {today.day}, {today.year}</td></tr></table>'
+             f'<div style="color:{C["inv"]}; font-size:20px; font-weight:600; padding-top:10px; line-height:1.3;">'
+             'Direct Campaign Check</div>'
+             f'<div style="color:{C["inv_muted"]}; font-size:13px; padding-top:4px;">'
+             f'Data through {day:%a %b} {day.day} &middot; {checked} running or upcoming line items</div></td></tr>')
 
-    # Summary tiles: what kinds of problem, how many lines each.
-    cs = counts(found)
-    if cs:
-        p.append('<tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>')
-        for idx, (title, n) in enumerate(cs):
-            title = SHORT_TILE.get(title, title)
-            if idx and idx % 4 == 0:
-                p.append('</tr><tr><td colspan="4" height="8"></td></tr><tr>')
-            p.append(f'<td width="25%" valign="top" style="padding:0 8px 0 0"><table role="presentation" width="100%" '
-                     f'cellpadding="0" cellspacing="0" border="0" style="background:{C["card"]};border:1px solid {C["border"]}">'
-                     f'<tr><td height="52" valign="top" style="padding:8px 10px"><div style="font-family:{SERIF};font-size:24px;line-height:28px">{n}</div>'
-                     f'<div style="{t}font-size:10px;font-weight:bold;letter-spacing:.8px;text-transform:uppercase;'
-                     f'color:{C["text2"]}">{e(title)}</div></td></tr></table></td>')
-        for _ in range((4 - len(cs) % 4) % 4):
-            p.append('<td width="25%"></td>')
-        p.append('</tr></table></td></tr><tr><td height="22"></td></tr>')
+    fixed_n = len(dg["fixed"])
+    cells = [("New today", dg["new"], C["critical"] if dg["new"] else C["text"], "line items"),
+             ("Still open", dg["open"], C["watch"] if dg["open"] else C["text"], "line items"),
+             ("Fixed", "&mdash;" if dg["first_run"] else fixed_n,
+              "#059669" if fixed_n else C["text"], "from tomorrow" if dg["first_run"] else "since last run")]
+    p.append('<tr><td style="padding:0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" '
+             'width="100%"><tr>')
+    for k, (label, val, col, sub) in enumerate(cells):
+        right = _border("right") if k < 2 else ""
+        p.append(f'<td width="{34 if k == 2 else 33}%" align="center" {_bg(C["section"])} padding-top:16px; '
+                 f'padding-right:16px; padding-bottom:16px; padding-left:16px; {right} {_border("bottom")}">'
+                 f'<div style="color:{C["text2"]}; font-size:10px; font-weight:600; letter-spacing:1px; '
+                 f'text-transform:uppercase;">{label}</div>'
+                 f'<div style="color:{col}; font-size:22px; font-weight:700; padding-top:4px;">{val}</div>'
+                 f'<div style="color:{C["text2"]}; font-size:11px; padding-top:2px;">{sub}</div></td>')
+    p.append('</tr></table></td></tr>')
 
-    # One block per line item, grouped Act today / Watch.
-    for sev, lines in by_priority(found):
-        col = C["critical"] if sev == "critical" else C["warning"]
-        p.append(f'<tr><td style="padding:6px 0 8px;border-bottom:2px solid {C["text"]};{t}font-size:12px;'
-                 f'font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:{C["text"]}">'
-                 f'<span style="display:inline-block;width:8px;height:8px;border-radius:4px;background:{col};'
-                 f'margin-right:6px"></span>{SEVERITY[sev]} <span style="color:{C["muted"]};font-weight:normal">'
-                 f'· {len(lines)}</span></td></tr>')
-        for f in lines:
-            row = f["row"]
-            url = _gam_url(row, network)
-            name = e(_label(row))
-            if url:
-                name = f'<a href="{e(url)}" style="color:{C["text"]};text-decoration:none">{name}</a>'
-            p.append(f'<tr><td style="padding:12px 0 10px;border-bottom:1px solid {C["border"]}">'
-                     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
-                     f'<td valign="top"><div style="{t}font-size:15px;font-weight:bold;line-height:20px">{name}</div>'
-                     f'<div style="{t}font-size:12px;color:{C["muted"]};padding:1px 0 6px">{e(_meta(row))}</div></td>'
-                     + (f'<td valign="top" align="right" width="120" style="padding:0 0 0 8px">{_button(url)}</td>'
-                        if url else "") +
-                     '</tr></table>'
-                     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">')
-            for i in f["issues"]:
-                crit = i["severity"] == "critical"
-                ic = C["critical"] if crit else C["text"]
-                bg = f'background:{C["critical_bg"]};' if crit else ""
-                p.append(
-                    '<tr>'
-                    f'<td width="82" valign="top" style="padding:5px 8px 5px 0;{t}font-size:10px;font-weight:bold;'
-                    f'letter-spacing:.8px;text-transform:uppercase;color:{C["text2"]};white-space:nowrap">'
-                    f'{e(SHORT[i["kind"]])}</td>'
-                    f'<td width="78" valign="top" style="padding:2px 8px 2px 0;white-space:nowrap">'
-                    f'<span style="{bg}color:{ic};font-family:{SERIF};font-size:17px;padding:1px 6px">'
-                    f'{e(i.get("value") or "")}</span>'
-                    f'<div style="{t}font-size:10.5px;color:{C["muted"]};padding:2px 0 0 6px">{e(i.get("sub") or "")}</div></td>'
-                    f'<td valign="top" style="padding:5px 0;{t}font-size:13px;line-height:18px;color:{C["text2"]}">'
-                    f'{e(i.get("detail") or i["text"])}</td></tr>')
-            p.append('</table></td></tr>')
-        p.append('<tr><td height="22"></td></tr>')
+    notes_ = [e(x) for x in [_stale_note(day, today), *notes] if x]
+    if notes_:
+        p.append(f'<tr><td {_bg(C["att_bg"])} padding-top:12px; padding-bottom:12px; {pad} '
+                 f'{_border("bottom", C["att_border"])}">'
+                 f'<div style="color:{C["att_fg"]}; font-size:13px; line-height:1.5;">{"<br>".join(notes_)}</div>'
+                 '</td></tr>')
+    if not dg["sections"]:
+        p.append(f'<tr><td style="padding-top:24px; padding-bottom:24px; {pad} color:{C["text2"]}; font-size:14px;">'
+                 'Nothing to flag: every running Direct line is delivering, on pace, has its creatives and '
+                 'is within benchmarks.</td></tr>')
+    for key, title, help_, rows in dg["sections"]:
+        crit = sum(r["severity"] == "critical" for r in rows)
+        badge = (f'&nbsp;<span style="color:{C["critical"]}; font-size:12px; font-weight:600;">'
+                 f'&middot; {crit} act today</span>' if crit else "")
+        p.append(f'<tr><td style="padding-top:22px; padding-bottom:8px; {pad}">'
+                 f'<div style="color:{C["text"]}; font-size:15px; font-weight:600;">{e(title)} '
+                 f'<span style="color:{C["label"]}; font-weight:400;">{len(rows)}</span>{badge}</div>'
+                 f'<div style="color:{C["text2"]}; font-size:12px; line-height:16px; padding-top:3px;">'
+                 f'{e(help_)}</div></td></tr>')
+        p.append(f'<tr><td style="padding-top:0; padding-bottom:4px; {pad}">'
+                 f'<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" '
+                 f'{_bg(C["body"])} {_border()} {_radius(6)}">')
+        for k, r in enumerate(rows):
+            p.append(_row_html(r, network, cfg, k == 0))
+        p.append('</table></td></tr>')
 
-    if not found:
-        p.append(f'<tr><td style="{t}font-size:14px;color:{C["text2"]}">Every in-flight Direct line is delivering, '
-                 'on pace and within benchmarks.</td></tr>')
-    p.append(f'<tr><td style="padding:8px 0 0;{t}font-size:11.5px;line-height:17px;color:{C["muted"]}">'
-             f'Graded with the benchmarks on the <a href="{e(DASHBOARD_URL)}" style="color:{C["muted"]}">dashboard</a>\'s '
-             'Campaigns view. Drops compare yesterday with the line\'s earlier lifetime. Names link to the line in GAM. '
-             'One email a day.</td></tr>')
-    p.append('</table></td></tr></table>')
-    return "\n".join(p)
+    if dg["fixed"]:
+        items = []
+        for lid in dg["fixed"]:
+            row = lookup.get(lid, {"line_item_id": lid})
+            ch = dg.get("fixed_changes", {}).get(lid) or []
+            items.append(f'<div style="padding-top:3px;"><span style="color:#059669;">&#10003;</span> '
+                         f'<strong style="color:{C["text"]};">{e(_label(row))}</strong>'
+                         + (f' <span style="color:{C["text2"]};">&middot; {e("; ".join(ch))}</span>' if ch else "")
+                         + '</div>')
+        p.append(f'<tr><td style="padding-top:22px; padding-bottom:4px; {pad}">'
+                 f'<div style="color:{C["text"]}; font-size:15px; font-weight:600;">Fixed since last run '
+                 f'<span style="color:{C["label"]}; font-weight:400;">{len(dg["fixed"])}</span></div>'
+                 f'<div style="color:{C["text2"]}; font-size:12px; line-height:17px; padding-top:4px;">'
+                 + "".join(items) + '</div></td></tr>')
+
+    p.append(f'<tr><td style="padding-top:20px;"></td></tr>'
+             f'<tr><td {_bg(C["section"])} padding-top:16px; padding-bottom:22px; {pad} {_border("top")}">'
+             f'<div style="color:{C["text2"]}; font-size:11px; line-height:1.5;">'
+             f'<span style="color:{C["critical"]};">&#9679;</span> act today &nbsp; '
+             f'<span style="color:{C["watch"]};">&#9679;</span> watch. A row stays until the problem is gone; '
+             'Watch items open 5 runs in a row move to Act today. '
+             f'<strong style="color:{C["link"]};">yield-dashboard</strong> &middot; GAM delivery through the data day, '
+             'graded with the dashboard&rsquo;s Campaigns benchmarks; creatives, forecasts and settings read live '
+             f'from GAM; SIVT from DoubleVerify. <a href="{e(DASHBOARD_URL)}" style="color:{C["link"]};">'
+             'Open the dashboard</a>.</div></td></tr>')
+    p.append('</table>'
+             '<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="640" '
+             'style="max-width:640px; width:100%;"><tr><td align="center" style="padding-top:16px; '
+             f'padding-right:12px; padding-bottom:16px; padding-left:12px; color:{C["label"]}; font-size:11px;">'
+             'Newsweek Ad Operations &middot; Direct Campaign Check &middot; weekdays</td></tr></table>'
+             '</td></tr></table>')
+    return "\n".join(p).encode("ascii", "xmlcharrefreplace").decode()
+
+
+# ── memory: what each run flagged and saw in GAM ─────────────────────────
+MEMORY_DDL = (
+    "CREATE TABLE IF NOT EXISTS direct_digest_issues ("
+    " run_day date NOT NULL, line_item_id text NOT NULL, kind text NOT NULL, severity text NOT NULL,"
+    " PRIMARY KEY (run_day, line_item_id, kind))",
+    "CREATE TABLE IF NOT EXISTS direct_digest_snapshots ("
+    " run_day date NOT NULL, line_item_id text NOT NULL, snap text NOT NULL,"
+    " PRIMARY KEY (run_day, line_item_id))",
+)
+
+
+def load_memory(engine, day: date, days: int = 30) -> tuple[dict, dict]:
+    """({run_day: {(line_id, kind)}}, {line_id: snapshot}) from runs before
+    ``day`` (the data day). Fails open: no memory = everything reads as new."""
+    try:
+        with engine.begin() as c:
+            for ddl in MEMORY_DDL:
+                c.execute(sa.text(ddl))
+            hist: dict = {}
+            for r in c.execute(sa.text("SELECT run_day, line_item_id, kind FROM direct_digest_issues "
+                                       "WHERE run_day < :d AND run_day >= :f"),
+                               {"d": day, "f": day - timedelta(days=days)}):
+                hist.setdefault(dl._d(r.run_day), set()).add((str(r.line_item_id), r.kind))
+            snaps = {str(r.line_item_id): json.loads(r.snap) for r in c.execute(sa.text(
+                "SELECT line_item_id, snap FROM direct_digest_snapshots WHERE run_day = "
+                "(SELECT max(run_day) FROM direct_digest_snapshots WHERE run_day < :d)"), {"d": day})}
+        return hist, snaps
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Could not read the digest memory (%s) — every issue will read as new", exc)
+        return {}, {}
+
+
+def save_memory(engine, day: date, found: list[dict], snaps: dict) -> None:
+    """Record this run (replacing an earlier run for the same data day)."""
+    rows = [{"d": day, "l": str(f["row"].get("line_item_id")), "k": i["kind"], "s": i["severity"]}
+            for f in found for i in f["issues"]]
+    rows = list({(r["l"], r["k"]): r for r in rows}.values())
+    try:
+        with engine.begin() as c:
+            for ddl in MEMORY_DDL:
+                c.execute(sa.text(ddl))
+            c.execute(sa.text("DELETE FROM direct_digest_issues WHERE run_day = :d"), {"d": day})
+            c.execute(sa.text("DELETE FROM direct_digest_snapshots WHERE run_day = :d"), {"d": day})
+            if rows:
+                c.execute(sa.text("INSERT INTO direct_digest_issues (run_day, line_item_id, kind, severity) "
+                                  "VALUES (:d, :l, :k, :s)"), rows)
+            if snaps:
+                c.execute(sa.text("INSERT INTO direct_digest_snapshots (run_day, line_item_id, snap) "
+                                  "VALUES (:d, :l, :j)"),
+                          [{"d": day, "l": k, "j": json.dumps(v)} for k, v in snaps.items()])
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Could not save the digest memory (%s)", exc)
 
 
 # ── sending ─────────────────────────────────────────────────────────────
@@ -526,11 +665,23 @@ def main(argv=None) -> int:
             log.warning("GAM checks failed: %s", exc)
             gam_note = "Couldn't reach GAM this morning, so creatives and forecasts weren't checked."
     found, checked = collect(df, day, cfg, gam)
+    rules = cfg.get("direct_digest") or {}
+    window = int({**dl.DIGEST_DEFAULTS, **rules}["gam_window_days"])
+    records = df.to_dict("records")
+    lookup = {str(r.get("line_item_id")): r for r in records}
+    live = {lid for lid, r in lookup.items()
+            if (st := dl._d(r.get("start_date"))) and st <= day + timedelta(days=window)
+            and ((en := dl._d(r.get("end_date"))) is None or en > day)}
+    hist, prev_snaps = load_memory(engine, day)
+    snaps = {lid: dl.gam_snapshot(g) for lid, g in (gam or {}).items()}
+    changes = {lid: ch for lid, snap in snaps.items() if (ch := dl.snapshot_changes(prev_snaps.get(lid), snap))}
+    dg = dl.digest_rows(found, hist, live, changes, rules)
+    dg["fixed_changes"] = {lid: changes.get(lid, []) for lid in dg["fixed"]}
     network = str(cfg.get("gam_network_id") or os.environ.get("GAM_NETWORK_ID") or GAM_NETWORK_ID)
-    subj = subject(found, day)
+    subj = subject(dg, day)
     notes = [gam_note] if gam_note else []
-    text = render_text(found, checked, day, today, network, notes)
-    body = render_html(found, checked, day, today, network, notes)
+    text = render_text(dg, checked, day, today, network, cfg, lookup, notes)
+    body = render_html(dg, checked, day, today, network, cfg, lookup, notes)
     print(subj, "\n", text, sep="")
     if a.html:
         a.html.write_text(body)
@@ -547,6 +698,7 @@ def main(argv=None) -> int:
         if not a.force:
             release(engine, today)
         raise
+    save_memory(engine, day, found, snaps)
     return 0
 
 

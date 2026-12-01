@@ -30,9 +30,10 @@ Dashboard  https://adops.azurewebsites.net  (Entra login) │
 - **Data health:** `health_check.py` after each sweep emails adops@ a ✅/❌ verdict
   and re-runs the sweep on its own when a table is stale —
   `docs/digests_and_health_check.md`.
-- **Direct digest:** `direct_digest.py` emails adops@ once a day (07:15 ET) the
-  Direct lines that need a look (no delivery, pacing, quality drops, IVT);
-  rules in `dl.direct_line_issues` — same doc.
+- **Direct check:** `direct_digest.py` emails adops@ each weekday (07:15 ET) the
+  Direct lines that need action, by section (fix in GAM / won't deliver / quality /
+  upcoming), with day-to-day memory and GAM change tracking; rules in
+  `dl.direct_line_issues` / `dl.digest_rows` — same doc.
 - The Streamlit dashboard (`dashboard.py`) was **removed 2026-11-28**; its last
   version is tag `streamlit-final`. Older docs that cite `dashboard.py` line
   numbers describe that app; the rules they state still hold.

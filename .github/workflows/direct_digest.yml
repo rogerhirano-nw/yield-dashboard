@@ -1,15 +1,14 @@
 name: Direct campaign digest
 
-# One email a day to adops@ listing the Direct line items that need a look:
-# no delivery, not set to deliver, missing creatives, behind pace / won't hit
-# goal, overbooked (GAM forecast),
-# viewability / CTR / VCR dropping, high IVT, ahead
-# of pace. See direct_digest.py and docs/digests_and_health_check.md.
+# One email a weekday to adops@: the Direct line items that need action, in
+# four sections (Fix in GAM today / Won't deliver as planned / Quality drops /
+# Starting in the next 7 days), with day-to-day memory (new / still open /
+# fixed, what changed in GAM) in direct_digest_issues + _snapshots.
+# See direct_digest.py and docs/digests_and_health_check.md.
 #
-# Trigger of record: Azure Logic App la-sched-yield-direct-digest at 07:15
-# and 10:15 ET (docs/azure_scheduler.md). The first run with yesterday's GAM
-# data sends; later runs that day are quiet (direct_digest_log). The 10:15 run
-# sends even if the data is late, and says so.
+# Trigger of record: Azure Logic App la-sched-yield-direct-digest, weekdays at
+# 07:15 and 10:15 ET (docs/azure_scheduler.md). The first run with yesterday's
+# GAM data sends; later runs that day are quiet (direct_digest_log).
 #
 # Manual:  gh workflow run direct_digest.yml -f dry_run=true
 
