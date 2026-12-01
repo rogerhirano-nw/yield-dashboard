@@ -4,6 +4,14 @@ Chronological record of shipped work. Durable "how it works" detail lives in
 `CLAUDE.md` (the feature/design sections); this file is the "what changed when,
 and why" index, keyed by PR. Newest first.
 
+## 2026-12-01 — OpenSincera › User IDs
+
+New sub-view: the most used Prebid user-ID (UID) modules across OpenSincera's
+crawl (module list, detections in the last 90 days), and, where the publisher
+profiles' `tech_stack` lists them, which UIDs Newsweek and each peer run. UID
+modules are recognised by Prebid's `<vendor>IdSystem` naming
+(`dl.is_user_id_module`, `dl.user_id_modules`).
+
 ## 2026-12-01 — OpenSincera: tooltips on every acronym
 
 A seller asked what A2CR meant. Every KPI tile, table header and chart title on

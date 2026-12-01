@@ -83,8 +83,10 @@ IVT monthly numbers + downloads. adops-next has its own
 takes an optional `help` string on a KPI tile, a table column (`_table(...,
 help={col: text})`) and a chart (`_hbar(..., help=text)`); `TabView.tsx` shows
 it as a dotted-underlined label with a native tooltip. OpenSincera's texts live
-in `OS_HELP` (A2CR, GPIDs, CPU, MB, ID absorption, supply paths, …): when that
-tab gains a column, add its entry there.
+in `OS_HELP` (A2CR, GPIDs, CPU, MB, ID absorption, supply paths, UID, …): when that
+tab gains a column, add its entry there. OpenSincera › User IDs ranks Prebid
+user-ID modules (`dl.is_user_id_module`; per-site list from `tech_stack` via
+`dl.user_id_modules`).
 
 **Configure** is ported (`next/api/config.py` + `Config.tsx`): a generic
 editor over `dashboard_settings` 'main' (map / list / scalar / JSON by shape,

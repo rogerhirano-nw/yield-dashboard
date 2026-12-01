@@ -1321,3 +1321,14 @@ def test_pmp_deal_display_name_drops_a_pasted_deal_name():
     n = ("Newsweek_PD_Multi_ADX_BidSwitch_NA_NA_Multiple_Newsweek-PD-Multi-GAM-Bidswitch-Mediaforce-"
          "Comparisons.org-NA-NA-Finance-US-Display-$7-Team-USA-BKaretny")
     assert pmp_deal_display_name(n)[0] == "Multiple"
+
+
+def test_user_id_modules():
+    from dashboard_logic import is_user_id_module, uid_label, user_id_modules
+    assert is_user_id_module("id5IdSystem") and is_user_id_module("x", "User ID")
+    assert not is_user_id_module("rubiconBidAdapter", "bidAdapter")
+    assert uid_label("uid2IdSystem") == "uid2" and uid_label("IdSystem") == "IdSystem"
+    ts = '{"prebid": {"modules": ["rubiconBidAdapter", "id5IdSystem", "sharedIdSystem"]}, "x": {"uid2IdSystem": 1}}'
+    assert user_id_modules(ts) == ["id5IdSystem", "sharedIdSystem", "uid2IdSystem"]
+    assert user_id_modules("not json, but pubProvidedIdSystem appears") == ["pubProvidedIdSystem"]
+    assert user_id_modules(None) == [] and user_id_modules("") == []

@@ -2230,3 +2230,51 @@ def vlp_floor(tree, vlp_key, names: dict):
             return None
         floors.append(min(lv))
     return min(floors) if floors else None
+
+
+# ── OpenSincera: user-ID (UID) modules ───────────────────────────────────
+# Prebid user-ID submodules are named "<vendor>IdSystem" (id5IdSystem,
+# uid2IdSystem, sharedIdSystem, ...). OpenSincera's module list and a
+# publisher's tech_stack both carry those names, so the suffix identifies them
+# whatever the category label or JSON layout is.
+_UID_RE = re.compile(r"^[A-Za-z0-9_]+IdSystem$")
+
+
+def is_user_id_module(name, category=None) -> bool:
+    """True for a Prebid user-ID module (by name, or a 'user id' category)."""
+    if isinstance(name, str) and _UID_RE.match(name.strip()):
+        return True
+    c = re.sub(r"[\s_-]", "", str(category or "")).lower()
+    return c in ("userid", "userids", "useridmodule", "useridmodules", "identity")
+
+
+def uid_label(name: str) -> str:
+    """'id5IdSystem' → 'id5'; leaves other names alone."""
+    n = str(name).strip()
+    return n[: -len("IdSystem")] if n.endswith("IdSystem") and len(n) > len("IdSystem") else n
+
+
+def user_id_modules(tech_stack) -> list[str]:
+    """Sorted user-ID module names found anywhere in a publisher's tech_stack
+    (JSON text or parsed). Empty when there is none or it can't be read."""
+    import json
+    v = tech_stack
+    if isinstance(v, str):
+        try:
+            v = json.loads(v)
+        except ValueError:
+            v = re.findall(r"[A-Za-z0-9_]+IdSystem", v)
+    found: set[str] = set()
+
+    def walk(x):
+        if isinstance(x, dict):
+            for k, y in x.items():
+                walk(k)
+                walk(y)
+        elif isinstance(x, (list, tuple, set)):
+            for y in x:
+                walk(y)
+        elif isinstance(x, str) and _UID_RE.match(x.strip()):
+            found.add(x.strip())
+    walk(v)
+    return sorted(found)

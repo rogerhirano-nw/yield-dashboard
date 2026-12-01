@@ -180,3 +180,10 @@ def test_opensincera_acronyms_have_tooltips(client):
             assert word in cols[label], label
     for m in d["metrics"]:
         assert m.get("help"), m["label"]
+
+
+def test_opensincera_user_ids_view(client):
+    d = client.get("/api/tab/opensincera?sub=ids").json()
+    assert "empty" not in d and d["sub"] == "ids" and "ids" in [k for k, _ in d["subtabs"]]
+    assert d.get("tables") or d.get("charts")
+    assert "UID = user ID" in d["note"]
