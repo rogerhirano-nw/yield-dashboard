@@ -88,6 +88,9 @@ tab gains a column, add its entry there. OpenSincera's competitor views (Tech
 stack, User IDs, Mobile vs desktop) parse `tech_stack` / `device_level_metrics`
 with `dl.parse_tech_stack`, `dl.tech_stack_matrix`, `dl.tech_gaps`; the Peers
 filter (`PEER_SETS`) picks the watch-list and/or OpenSincera's similar publishers.
+User IDs marks "Our Prebid" from `dl.NEWSWEEK_UID_SETUP` (a dated snapshot of our
+real Prebid user-ID config: update it, and `NEWSWEEK_UID_AUDIT_DATE`, when the
+Prebid setup changes) separately from what OpenSincera's crawler saw.
 
 **Configure** is ported (`next/api/config.py` + `Config.tsx`): a generic
 editor over `dashboard_settings` 'main' (map / list / scalar / JSON by shape,

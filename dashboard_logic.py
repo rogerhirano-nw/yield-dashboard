@@ -2417,3 +2417,47 @@ def works_with(name, providers) -> bool:
         return True
     n = _squash(uid_label(name))
     return any(len(p) >= 4 and p in n for p in ps)
+
+
+# What newsweek.com's Prebid is really set up with, from the user-ID audit of
+# 2026-12-01 (headless Chrome, 2 articles x mobile/desktop, signed-out visitor):
+# the configured userSync.userIds of both Prebid builds (pbjs v11.51 and The
+# Trade Desk's OpenAds "oajs" v10.29), and whether each one's ID was attached
+# to bid requests in that test. Email-based IDs (UID2, RampID, PAIR) only
+# resolve for signed-in / known readers, so "configured, not sent" is expected
+# for them. OpenSincera's crawler detects a narrower list (vendor scripts it
+# recognises), which is why the dashboard shows both.
+NEWSWEEK_UID_AUDIT_DATE = "2026-12-01"
+NEWSWEEK_UID_SETUP = {          # module → sent to bidders in the audit
+    "pubProvidedId": True, "lotamePanoramaId": True, "criteo": True, "teadsId": True,
+    "unifiedId": True, "sharedId": True,
+    "identityLink": False, "pairId": False, "uid2": False, "liveIntentId": False,
+    "fabrickId": False, "merkleId": False, "amxId": False,
+}
+UID_MODULE_VENDOR.update({"fabrickId": "TransUnion", "fabrick": "TransUnion",
+                          "pubProvidedId": "Newsweek (publisher-provided)", "teads": "Teads",
+                          "criteoId": "Criteo", "merkleId": "Merkle", "amx": "AMX"})
+
+
+def our_uid_status(name) -> str | None:
+    """'sent' / 'configured' if our Prebid runs this user-ID module, or this
+    company's module (by NEWSWEEK_UID_SETUP); None otherwise."""
+    key = _uid_key(name)
+    for mod, sent in NEWSWEEK_UID_SETUP.items():      # the module itself wins
+        if key == _uid_key(mod):
+            return "sent" if sent else "configured"
+    if isinstance(name, str) and _UID_RE.match(name.strip()):   # a Prebid module we don't run
+        return None
+    vendor = _squash(name)                             # a company / provider name
+    best = None
+    for mod, sent in NEWSWEEK_UID_SETUP.items():
+        mv = _squash(uid_module_vendor(mod) or "")
+        if mv and (mv == vendor or (len(vendor) >= 4 and vendor in mv)):
+            if sent:
+                return "sent"
+            best = "configured"
+    return best
+
+
+def our_uid_label(status) -> str:
+    return {"sent": "✓ Configured · sent", "configured": "✓ Configured"}.get(status or "", "—")

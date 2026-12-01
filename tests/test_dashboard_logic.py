@@ -1391,3 +1391,16 @@ def test_works_with_identity_providers():
     assert not works_with("liveIntentIdSystem", ours)          # LiveIntent ≠ LiveRamp
     assert not works_with("id5IdSystem", ours) and not works_with("uid2IdSystem", ours)
     assert not works_with("id5IdSystem", []) and not works_with("Google", None)
+
+
+def test_our_uid_status():
+    from dashboard_logic import our_uid_label, our_uid_status
+    assert our_uid_status("unifiedIdSystem") == "sent"            # TTD Unified ID (adserver.org)
+    assert our_uid_status("uid2IdSystem") == "configured"         # needs a known user
+    assert our_uid_status("identityLinkIdSystem") == "configured" and our_uid_status("LiveRamp") == "configured"
+    assert our_uid_status("Lotame") == "sent" and our_uid_status("lotamePanoramaIdSystem") == "sent"
+    assert our_uid_status("The Trade Desk") == "sent"             # unifiedId is sent
+    assert our_uid_status("Google") == "configured"               # PAIR
+    assert our_uid_status("id5IdSystem") is None and our_uid_status("Permutive") is None
+    assert our_uid_status("fabrickIdSystem") == "configured"
+    assert our_uid_label("sent") == "✓ Configured · sent" and our_uid_label(None) == "—"

@@ -364,6 +364,10 @@ OS_HELP = {
     "nw": "Whether OpenSincera detected this vendor on newsweek.com.",
     "category": "OpenSincera's tech-stack category.",
     "vendor": "Vendor as OpenSincera names it; wrappers are shown by product (pbjs = Prebid.js, amz_aps = Amazon APS, owpbjs = PubMatic OpenWrap).",
+    "uid_real": "What our Prebid is really configured with (user-ID audit, date in the note). "
+                "Configured · sent = the ID went on bid requests for a signed-out visitor; Configured = set up, but "
+                "it only resolves for some users (email-based IDs need a signed-in or known reader).",
+    "uid_os": "✓ = OpenSincera's crawler detected this provider on newsweek.com. Narrower than what we really run.",
     "uid_ours": "✓ = Newsweek already works with this provider: OpenSincera detected it on newsweek.com "
                 "(for a Prebid module: the module's company is one of those providers).",
     "uid_vendor": "Company behind the Prebid user-ID module, where the module name doesn't say (identityLink = LiveRamp).",
@@ -376,7 +380,8 @@ OS_HELP = {
                   "to bid requests so buyers can recognise the user without third-party cookies.",
     "uid_pubs": "Publishers where OpenSincera detected this user-ID module in the last 90 days.",
     "uid_count": "Number of identity (user-ID, UID) providers OpenSincera detected on the site.",
-    "uid_list": "Identity (user-ID, UID) providers OpenSincera detected on the site, e.g. LiveRamp, Lotame.",
+    "uid_list": "Identity (user-ID, UID) providers OpenSincera's crawler detected on the site. Not our full setup: "
+                "see Our Prebid user IDs.",
 }
 
 
@@ -592,9 +597,19 @@ def _user_ids(out, mod, pubs):
     """OpenSincera › User IDs: the identity providers Newsweek and each peer pass
     to buyers, and the most used Prebid user-ID (UID) modules ecosystem-wide."""
     out["note"] = ("UID = user ID. Identity providers add an identifier to bid requests so buyers can recognise "
-                   "the user without third-party cookies. Per site: OpenSincera's detected identity providers. "
-                   "Ecosystem: Prebid user-ID modules by publishers detected in the last 90 days. "
-                   "Highlighted = what Newsweek already works with (detected on newsweek.com).")
+                   "the user without third-party cookies. Two different sources for Newsweek: "
+                   "\"OpenSincera saw\" = what OpenSincera's crawler detected on newsweek.com (a narrow list: vendor "
+                   "scripts it recognises; peers are measured the same way, so their lists are likely incomplete too). "
+                   f"\"Our Prebid\" = what our Prebid is really configured with (user-ID audit of {dl.NEWSWEEK_UID_AUDIT_DATE}): "
+                   "\"sent\" = the ID went on bid requests for a signed-out visitor; \"configured\" = set up, "
+                   "but the ID only resolves for some users (email-based IDs such as UID2 and RampID need a signed-in "
+                   "or known reader). Highlighted rows = in our Prebid.")
+    ns = len(dl.NEWSWEEK_UID_SETUP)
+    nsent = sum(dl.NEWSWEEK_UID_SETUP.values())
+    out["alerts"].append({"sev": "info", "text": (
+        f"OpenSincera vs reality: our Prebid is configured with {ns} user-ID modules ({nsent} sent to bidders for a "
+        f"signed-out visitor in the {dl.NEWSWEEK_UID_AUDIT_DATE} audit); OpenSincera detects only a few of them on "
+        "newsweek.com. Use \"Our Prebid\" for what we really run, \"OpenSincera saw\" only to compare with peers.")})
     ours: list[str] = []
     if not pubs.empty and "tech_stack" in pubs:
         v, stacks, nwd = _stacks(pubs)
@@ -605,21 +620,25 @@ def _user_ids(out, mod, pubs):
             m = dl.tech_stack_matrix({d: {"identity_providers": x} for d, x in ids.items()}, nwd)
             nw_ids = ids.get(nwd, [])
             med = pd.Series([len(ids[d]) for d in peers], dtype=float).median() if peers else None
-            out["metrics"].append({"label": "Newsweek identity providers", "value": ", ".join(nw_ids) or "none",
+            out["metrics"].append({"label": "Our Prebid user IDs", "value": f"{ns} configured", "fmt": "text",
+                                   "sub": f"{nsent} sent · audit {dl.NEWSWEEK_UID_AUDIT_DATE}", "help": OS_HELP["uid_real"]})
+            out["metrics"].append({"label": "OpenSincera saw on Newsweek", "value": ", ".join(nw_ids) or "none",
                                    "fmt": "text", "sub": f"{len(nw_ids)} vs peer median {med:.0f}" if med is not None and pd.notna(med) else None,
                                    "help": OS_HELP["uid_list"]})
             if m:
                 out["metrics"].append({"label": "Most used by peers", "value": m[0]["vendor"], "fmt": "text",
                                        "sub": f"{m[0]['peers']} of {len(peers)} peers"})
+                real = {r["vendor"]: dl.our_uid_status(r["vendor"]) for r in m}
                 out["charts"].append(_hbar(pd.Series({r["vendor"]: float(r["peers"]) for r in m}).sort_values(),
-                                           f"Identity providers: peers using (of {len(peers)})", fmt="int",
-                                           highlight=ours, help=OS_HELP["uid_peers"]))
+                                           f"Identity providers: peers using (of {len(peers)}) · bold = in our Prebid",
+                                           fmt="int", highlight=[k for k, x in real.items() if x], help=OS_HELP["uid_peers"]))
                 vt = pd.DataFrame([{"vendor": r["vendor"], "peers": r["peers"],
-                                    "uid_ours": "✓ We work with" if r["focus"] else "", "_hl": r["focus"]} for r in m])
+                                    "uid_real": dl.our_uid_label(real[r["vendor"]]),
+                                    "uid_os": "✓" if r["focus"] else "—", "_hl": bool(real[r["vendor"]])} for r in m])
                 vt = vt.sort_values(["_hl", "peers"], ascending=[False, False])
-                out["tables"].append(_table(vt, [("vendor", "Identity provider", ""), ("uid_ours", "Newsweek", ""),
-                                                 ("peers", "Peers using", "int")],
-                                            title="Identity providers (ours first)", help=OS_HELP, hl_col="_hl"))
+                out["tables"].append(_table(vt, [("vendor", "Identity provider", ""), ("uid_real", "Our Prebid", ""),
+                                                 ("uid_os", "OpenSincera saw", ""), ("peers", "Peers using", "int")],
+                                            title="Identity providers OpenSincera detects (ours first)", help=OS_HELP, hl_col="_hl"))
             names = dict(zip(v["domain"].astype(str), v.get("name", v["domain"]).astype(str)))
             rows = [{"name": names.get(d, d), "domain": d, "uid_count": len(x), "uid_list": ", ".join(x)} for d, x in ids.items()]
             out["tables"].append(_table(pd.DataFrame(rows), [("name", "Publisher", ""), ("domain", "Domain", ""),
@@ -631,8 +650,10 @@ def _user_ids(out, mod, pubs):
             u["uid_module"] = u["module_name"].map(dl.uid_label)
             u["uid_vendor"] = u["module_name"].map(lambda n: dl.uid_module_vendor(n) or "")
             u["uid_pubs"] = pd.to_numeric(u.get("detected_count"), errors="coerce")
-            u["_hl"] = [dl.works_with(n, ours) for n in u["module_name"]]
-            u["uid_ours"] = u["_hl"].map({True: "✓ We work with", False: ""})
+            st_ = [dl.our_uid_status(n) for n in u["module_name"]]
+            u["uid_real"] = [dl.our_uid_label(x) for x in st_]
+            u["uid_os"] = ["✓" if dl.works_with(n, ours) else "—" for n in u["module_name"]]
+            u["_hl"] = [bool(x) for x in st_]
             u = u.sort_values("uid_pubs", ascending=False)
             top = u.dropna(subset=["uid_pubs"])
             if len(top):
@@ -641,11 +662,13 @@ def _user_ids(out, mod, pubs):
                                        "help": OS_HELP["uid_module"]})
                 t20 = top.head(20)
                 out["charts"].append(_hbar(t20.set_index("uid_module")["uid_pubs"].astype(float).sort_values(),
-                                           "Most used Prebid user-ID modules, ecosystem-wide", fmt="int",
+                                           "Most used Prebid user-ID modules, ecosystem-wide · bold = in our Prebid", fmt="int",
                                            highlight=t20.loc[t20["_hl"], "uid_module"].astype(str).tolist(),
                                            help=OS_HELP["uid_pubs"]))
+            u = u.sort_values(["_hl", "uid_pubs"], ascending=[False, False])
             out["tables"].append(_table(u, [("uid_module", "UID module", ""), ("uid_vendor", "Company", ""),
-                                            ("uid_ours", "Newsweek", ""), ("module_name", "Prebid module", ""),
+                                            ("uid_real", "Our Prebid", ""), ("uid_os", "OpenSincera saw", ""),
+                                            ("module_name", "Prebid module", ""),
                                             ("uid_pubs", "Publishers (90d)", "int")],
                                         title="All Prebid user-ID modules (ecosystem)", help=OS_HELP, hl_col="_hl"))
     if not out["charts"] and not out["tables"]:
