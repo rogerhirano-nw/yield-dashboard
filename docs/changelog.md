@@ -8,8 +8,8 @@ and why" index, keyed by PR. Newest first.
 
 New `direct_digest.py` / `direct_digest.yml`: one email a day (07:15 ET, retry
 10:15 ET) listing the Direct line items that need a look — no delivery, not set
-to deliver (paused / needs creatives), behind pace or set to miss goal, ended
-under goal, viewability / CTR / VCR below benchmark or dropping sharply
+to deliver (paused / needs creatives), behind pace or set to miss goal,
+viewability / CTR / VCR below benchmark or dropping sharply
 yesterday, SIVT over 3%, pacing over 125%. Lines are graded by the Campaigns
 view's own prepared frame (`next/api/campaigns._build`), the rules live in
 `dashboard_logic.direct_line_issues` (tests: `tests/test_direct_digest.py`).

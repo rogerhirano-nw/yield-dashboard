@@ -1,8 +1,8 @@
 name: Direct campaign digest
 
 # One email a day to adops@ listing the Direct line items that need a look:
-# no delivery, not set to deliver, behind pace / won't hit goal, ended under
-# goal, viewability / CTR / VCR below benchmark or dropping, high IVT, ahead
+# no delivery, not set to deliver, behind pace / won't hit goal,
+# viewability / CTR / VCR dropping, high IVT, ahead
 # of pace. See direct_digest.py and docs/digests_and_health_check.md.
 #
 # Trigger of record: Azure Logic App la-sched-yield-direct-digest at 07:15

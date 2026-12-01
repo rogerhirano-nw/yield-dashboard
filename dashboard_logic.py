@@ -1585,7 +1585,6 @@ DIGEST_DEFAULTS = {
     # (docs/gam_facts.md), so these formats read ~0% and are never graded.
     "view_skip_formats": ["Interstitial", "Apple News"],
     "ivt_min_monitored": 1000,         # DV ads behind the latest SIVT share
-    "ended_short_pct": 98.0,           # ended under this share of goal
     "not_live_statuses": ["Needs creatives", "Inactive", "Draft", "Pending approval",
                           "Disapproved", "Paused", "Paused inventory released"],
 }
@@ -1595,7 +1594,6 @@ DIGEST_KINDS = [
     ("no_delivery", "No delivery"),
     ("not_live", "Not set to deliver"),
     ("behind", "Behind pace / won't hit goal"),
-    ("ended_short", "Ended under goal"),
     ("viewability", "Viewability"),
     ("ctr", "CTR"),
     ("vcr", "Video completion"),
@@ -1673,7 +1671,9 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
     has_goal = not math.isnan(goal) and goal > 0
     goal_met = has_goal and lt >= goal
     sponsor = str(row.get("line_item_type") or "").upper() == "SPONSORSHIP"
-    in_flight = start is not None and start <= data_day and (end is None or end >= data_day)
+    # The email lands the morning after the data day, so a line whose last day
+    # was the data day (or earlier) is over: nothing left to act on in GAM.
+    in_flight = start is not None and start <= data_day and (end is None or end > data_day)
     today = data_day + timedelta(days=1)
 
     def add(kind, severity, text, value=None, sub=None, detail=None):
@@ -1717,9 +1717,8 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
     # Pace.
     p = _num(row.get("pacing_pct"))
     days_in = (data_day - start).days + 1 if start else 0
-    ends_today = end == data_day  # ended_short covers a line that just ended
     pace_ok = (has_goal and not sponsor and not goal_met and in_flight and not math.isnan(p)
-               and days_in >= r["min_flight_days_for_pace"] and not ends_today)
+               and days_in >= r["min_flight_days_for_pace"])
     band_ = row.get("pace_band")
     days_left = (end - data_day).days if end else None  # days after the data day
     imp_1d = _num(row.get("impressions_1d"))
@@ -1744,7 +1743,7 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
         add("behind", "critical" if band_ == "red" and not catching_up else "watch",
             " · ".join([f"Pacing {p:.0f}%"] + bits),
             value=f"{p:.0f}%", sub="pace", detail=" · ".join(short))
-    elif has_goal and not sponsor and not goal_met and in_flight and days_left and not ends_today:
+    elif has_goal and not sponsor and not goal_met and in_flight and days_left:
         proj = landing_projection(goal, lt, imp_1d, days_left)
         if (proj and landing_at_risk(days_left, proj["projected_pct"], threshold_pct=r["landing_flag_pct"])
                 and days_in >= r["min_flight_days_for_pace"]):
@@ -1757,13 +1756,6 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
         add("ahead", "watch", f"Pacing {p:.0f}% — will reach goal before it ends {_day(end)}",
             value=f"{p:.0f}%", sub="pace",
             detail=f"{_k(lt)} of {_k(goal)} · reaches goal before it ends {_day(end)}")
-
-    # Ended yesterday under goal.
-    if has_goal and not sponsor and end == data_day and lt < goal * r["ended_short_pct"] / 100:
-        add("ended_short", "critical",
-            f"Ended {_day(end)} at {lt / goal * 100:.0f}% of goal ({_int(goal - lt)} short) — makegood?",
-            value=f"{lt / goal * 100:.0f}%", sub="of goal",
-            detail=f"Ended {_day(end)}, {_k(goal - lt)} short · makegood?")
 
     # Quality: below benchmark (lifetime) or a sharp drop yesterday.
     def drop_pp(num, den, prior, min_den, pp):

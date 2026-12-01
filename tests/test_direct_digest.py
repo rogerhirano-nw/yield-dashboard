@@ -99,16 +99,13 @@ def test_landing_risk_when_ending_soon():
     assert i[0]["kind"] == "behind" and "lands at 88%" in i[0]["text"]
 
 
-def test_ended_short_and_ahead():
-    r = line(end_date=DAY, lifetime_impressions_delivered=270_000, status="Completed")
-    assert "ended_short" in kinds(r)
-    # a line that just ended is reported once, as ended short, not also as behind pace
-    assert kinds(line(end_date=DAY, lifetime_impressions_delivered=150_000, pacing_pct=50.0,
-                      pace_band="red")) == ["ended_short"]
+def test_lines_that_ended_on_the_data_day_are_never_listed():
+    ended = line(end_date=DAY, lifetime_impressions_delivered=150_000, pacing_pct=50.0, pace_band="red",
+                 impressions_1d=0, viewable_imps_1d=2_000, view_prior=70.0, sivt=9.0, sivt_band="red")
+    assert dl.direct_line_issues(ended, DAY) == []
     # "lands at 99%" is not worth a line
     assert kinds(line(end_date=DAY + timedelta(days=2), lifetime_impressions_delivered=280_000,
                       impressions_1d=9_000)) == []
-    assert "ended_short" not in kinds(line(end_date=DAY, lifetime_impressions_delivered=299_000))
     assert kinds(line(pacing_pct=140.0, pace_band="over")) == ["ahead"]
 
 

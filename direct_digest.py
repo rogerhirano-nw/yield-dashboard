@@ -3,7 +3,7 @@
 
 One email a day, after the morning sweep, listing every in-flight Direct line
 item with a problem: no delivery, not set to deliver (paused, needs creatives),
-behind pace or set to miss its goal, ended under goal, viewability / CTR /
+behind pace or set to miss its goal, viewability / CTR /
 video completion below benchmark or dropping sharply yesterday, high invalid
 traffic, and lines running well ahead of pace.
 
@@ -108,13 +108,13 @@ def data_day(df: pd.DataFrame, today: date) -> date:
 # ── issues ──────────────────────────────────────────────────────────────
 def collect(df: pd.DataFrame, day: date, cfg: dict) -> tuple[list[dict], int]:
     """[{line…, issues}] for every line with at least one issue, and the number
-    of Direct lines checked (in flight, starting by tomorrow, or ended on the
-    data day)."""
+    of Direct lines checked (in flight past the data day, or starting by
+    tomorrow). Lines whose last day was the data day are over and skipped."""
     rules = cfg.get("direct_digest") or {}
     checked, out = 0, []
     for r in df.to_dict("records"):
         start, end = dl._d(r.get("start_date")), dl._d(r.get("end_date"))
-        if start is None or start > day + timedelta(days=2) or (end is not None and end < day):
+        if start is None or start > day + timedelta(days=2) or (end is not None and end <= day):
             continue
         checked += 1
         issues = dl.direct_line_issues(r, day, rules)
@@ -180,8 +180,7 @@ SANS = "'Franklin Gothic Book','Libre Franklin','Helvetica Neue',Helvetica,Arial
 SERIF = "Georgia,'Times New Roman',serif"
 SHORT_TILE = {"Behind pace / won't hit goal": "Behind pace", "Not set to deliver": "Not live",
               "Video completion": "Completion", "Invalid traffic": "Invalid traffic"}
-SHORT = {"no_delivery": "No delivery", "not_live": "Not live", "behind": "Pace", "ended_short": "Ended short",
-         "viewability": "Viewability", "ctr": "CTR", "vcr": "Completion", "ivt": "IVT", "ahead": "Ahead"}
+SHORT = {"no_delivery": "No delivery", "not_live": "Not live", "behind": "Pace", "viewability": "Viewability", "ctr": "CTR", "vcr": "Completion", "ivt": "IVT", "ahead": "Ahead"}
 
 
 def by_priority(found: list[dict]) -> list[tuple[str, list[dict]]]:
