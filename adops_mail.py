@@ -39,10 +39,13 @@ def text_to_html(text: str) -> str:
     return "<div>" + "<br>\n".join(_line_html(l) for l in text.split("\n")) + "</div>"
 
 
-def send(to: list[str], subject: str, text: str, timeout: int = 30) -> None:
+def send(to: list[str], subject: str, text: str, timeout: int = 30,
+         html_body: str | None = None) -> None:
+    """``html_body`` (optional) is sent as-is; otherwise ``text`` goes through
+    text_to_html."""
     url = os.environ["MAIL_WEBHOOK_URL"].strip()
     body = json.dumps({"to": list(to), "cc": [], "subject": subject,
-                       "html": text_to_html(text)}).encode()
+                       "html": html_body if html_body is not None else text_to_html(text)}).encode()
     req = urllib.request.Request(url, data=body, method="POST",
                                  headers={"Content-Type": "application/json"})
     try:

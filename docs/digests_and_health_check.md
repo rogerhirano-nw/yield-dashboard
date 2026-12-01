@@ -8,6 +8,7 @@
 |---|---|---|---|---|
 | ~~Betting CPA (Spinfinite, IO1109)~~ **RETIRED** | `betting_daily_update.py` | `.github/workflows/betting_daily_digest.yml` | `BETTING_DIGEST_TO` (var) / `BETTING_DIGEST_CC` (var, optional) | `Newsweek Betting CPA digest — <yesterday>` |
 | ~~Weekly deal health (zero-bid PMP/PG deals)~~ **RETIRED** | `python -m deal_health` | ~~`.github/workflows/weekly_report.yml`~~ (deleted) | was hard-coded in the workflow (am@, adops@, revops@ + 3 sellers) | `Weekly Deal Health — <date>` |
+| Direct campaign digest | `direct_digest.py` | `.github/workflows/direct_digest.yml` | `DIRECT_DIGEST_TO` (var; code default roger.hirano@newsweek.com) | `Direct campaigns — N lines to look at, M to act on today (<day>)` / `— ✅ nothing to flag` |
 | Data health check | `health_check.py` | `.github/workflows/health_check.yml` | `HEALTH_DIGEST_TO` (var, **adops@newsweek.com** since 2026-11-27; code default roger.hirano@newsweek.com) | `Yield health — ✅ all data up to date (<day>)` / `❌ N problems need a look (<day>)` |
 
 The health check runs after the sweep and verifies prod data invariants: DV
@@ -59,6 +60,38 @@ if the Mac is off all day or gh auth breaks it becomes the first run of
 the day and the verdict still goes out — late, which is the tell. The
 script exits non-zero on any failing check, so the Actions run goes red
 and GitHub's failure email fires as a second signal.
+
+## Direct campaign digest
+
+`direct_digest.py` mails one list a day of the Direct line items (orders
+matching `included_order_patterns`, i.e. `Newsweek_Direct%`) that need a look.
+It loads `gam_campaigns`, `dv_attention`, `dv_ivt` and `dashboard_settings`
+and runs `next/api/campaigns._build` on them, so every line carries exactly the
+pace / viewability / CTR / VCR / SIVT bands the dashboard shows. What counts as
+an issue is `dashboard_logic.direct_line_issues` (thresholds in
+`DIGEST_DEFAULTS`, overridable per key through a `direct_digest` entry in the
+dashboard settings):
+
+| Section | Flagged when | Severity |
+|---|---|---|
+| No delivery | in flight, not paused/completed, goal not met, 0 impressions on the latest day(s) | Act today if 2+ days or never delivered; Watch for one day |
+| Not set to deliver | in flight or starting by tomorrow, GAM status Needs creatives / Inactive / Draft / Pending approval / Disapproved / Paused | Act today (Paused: Watch) |
+| Behind pace / won't hit goal | pace band red (< 75% of target) or amber (< 90%), from day 2 of the flight; or ending within 7 days and projected under goal at yesterday's rate. Shows the daily delivery needed vs yesterday's | red: Act today |
+| Ended under goal | ended on the data day under 98% of goal | Act today |
+| Viewability / CTR / Video completion | yesterday dropped sharply against the line's earlier lifetime (10pp; CTR halved; with minimum volume), else the lifetime value is in the red band | Watch |
+| Invalid traffic | DV SIVT ≥ 3% | Act today |
+| Ahead of pace | pacing over 125% | Watch |
+
+Sponsorships and lines without an impression goal are never graded on pace.
+Within a section, Act-today items come first, then by undelivered dollars.
+
+**Schedule and one-a-day:** Logic App `la-sched-yield-direct-digest` at 07:15
+and 10:15 ET. A run claims the day in `direct_digest_log` (day PK) before
+sending, so at most one email per ET day. If `gam_campaigns` doesn't reach
+yesterday yet (`report_end`), the 07:15 run stays quiet and the 10:15 run sends
+with a warning that the data is old. Dry run: `python direct_digest.py
+--dry-run [--html out.html]` or `gh workflow run direct_digest.yml -f
+dry_run=true`; `-f to=<addr>` sends one run to someone else.
 
 **Betting CPA digest is retired.** The IO1109 Spinfinite campaign was
 paused mid-flight and no longer runs (per Roger, 2026-06-10); the digest
