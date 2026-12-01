@@ -141,7 +141,8 @@ def test_subject_and_rendering():
     assert dd.subject(found, DAY) == "Direct campaigns — 2 lines to look at, 1 to act on today (Mon Nov 30)"
     assert dd.subject([], DAY) == "Direct campaigns — ✅ nothing to flag (Mon Nov 30)"
     text = dd.render_text(found, 40, DAY, DAY + timedelta(days=1), "")
-    assert "NO DELIVERY" in text and "[Act today] Jeep — Gladiator" in text and "CTR" in text
+    assert "ACT TODAY" in text and "WATCH" in text and text.index("Jeep") < text.index("Cartier")
+    assert "No impressions for 2 days" in text
     page = dd.render_html(found, 40, DAY, DAY + timedelta(days=1), "21809957681")
     assert "line_item_id=1" in page and "Act today" in page
     stale = dd.render_text(found, 40, DAY - timedelta(days=1), DAY + timedelta(days=1), "")

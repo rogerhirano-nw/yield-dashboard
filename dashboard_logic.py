@@ -1618,6 +1618,18 @@ def _int(x) -> str:
     return f"{x:,.0f}"
 
 
+def _k(x) -> str:
+    """Compact count for the email: 950, 43k, 1.38M."""
+    x = float(x)
+    if abs(x) >= 1e6:
+        return f"{x / 1e6:.2f}M"
+    if abs(x) >= 1e4:
+        return f"{x / 1e3:.0f}k"
+    if abs(x) >= 1e3:
+        return f"{x / 1e3:.1f}k"
+    return f"{x:,.0f}"
+
+
 def zero_delivery_run(row: dict, data_day: date, start=None, max_days: int = 7) -> int:
     """Consecutive days, ending on ``data_day`` (= the ``_1d`` column), with no
     impressions, counting only days on or after the line's start. A missing
@@ -1657,8 +1669,11 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
     in_flight = start is not None and start <= data_day and (end is None or end >= data_day)
     today = data_day + timedelta(days=1)
 
-    def add(kind, severity, text):
-        out.append({"kind": kind, "severity": severity, "text": text})
+    def add(kind, severity, text, value=None, sub=None, detail=None):
+        """text: the full sentence (plain-text email). value/sub/detail: the
+        headline number, its caption, and the rest of the sentence (HTML)."""
+        out.append({"kind": kind, "severity": severity, "text": text,
+                    "value": value, "sub": sub, "detail": detail or text})
 
     # Not set to deliver: in flight, or starting today/tomorrow, but GAM's
     # status says it can't serve.
@@ -1666,7 +1681,8 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
     if status in r["not_live_statuses"] and (in_flight or starting_soon) and not goal_met:
         when = f"starts {_day(start)}" if starting_soon else "in flight"
         add("not_live", "watch" if status == "Paused" else "critical",
-            f"GAM status is “{status}” but the line is {when}")
+            f"GAM status is “{status}” but the line is {when}",
+            value="Off", sub="in GAM", detail=f"“{status}” — the line is {when}")
 
     # No delivery: in flight, should be serving, served nothing.
     if in_flight and status not in r["not_live_statuses"] and status != "Completed" and not goal_met:
@@ -1675,12 +1691,17 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
             never = lt <= 0
             if never:
                 text = f"No impressions since it started {_day(start)}"
+                detail = f"Nothing served since it started {_day(start)}"
             elif run == 1:
                 text = f"No impressions yesterday ({_day(data_day)})"
+                detail = f"Nothing served on {_day(data_day)}"
             else:
                 since = data_day - timedelta(days=run - 1)
                 text = f"No impressions for {run} days (since {_day(since)})"
-            add("no_delivery", "critical" if (never or run >= 2) else "watch", text)
+                detail = f"Nothing served since {_day(since)}"
+            add("no_delivery", "critical" if (never or run >= 2) else "watch", text,
+                value=f"{run}d" if not never else "0", sub="no delivery" if not never else "ever",
+                detail=detail)
 
     # Pace.
     p = _num(row.get("pacing_pct"))
@@ -1692,26 +1713,38 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
     imp_1d = _num(row.get("impressions_1d"))
     imp_1d = 0.0 if math.isnan(imp_1d) else imp_1d
     if pace_ok and band_ in ("red", "amber"):
-        bits = [f"Pacing {p:.0f}%", f"{_int(lt)} of {_int(goal)} delivered"]
+        bits = [f"{_int(lt)} of {_int(goal)} delivered"]
         if days_left and days_left > 0:
             need = (goal - lt) / days_left
             bits.append(f"needs ~{_int(need)}/day to finish, did {_int(imp_1d)} yesterday")
         if end:
             bits.append(f"ends {_day(end)}")
-        add("behind", "critical" if band_ == "red" else "watch", " · ".join(bits))
+        short = [f"{_k(lt)} of {_k(goal)}"]
+        if days_left and days_left > 0:
+            short.append(f"needs {_k((goal - lt) / days_left)}/day, did {_k(imp_1d)} yesterday")
+        if end:
+            short.append(f"ends {_day(end)}")
+        add("behind", "critical" if band_ == "red" else "watch", " · ".join([f"Pacing {p:.0f}%"] + bits),
+            value=f"{p:.0f}%", sub="pace", detail=" · ".join(short))
     elif has_goal and not sponsor and not goal_met and in_flight and days_left is not None:
         proj = landing_projection(goal, lt, imp_1d, days_left)
         if proj and landing_at_risk(days_left, proj["projected_pct"]) and days_in >= r["min_flight_days_for_pace"]:
             add("behind", "watch",
                 f"Ends {_day(end)} — at yesterday's rate it lands at {proj['projected_pct']:.0f}% of goal "
-                f"(~{_int(proj['short'])} short)")
+                f"(~{_int(proj['short'])} short)",
+                value=f"{proj['projected_pct']:.0f}%", sub="projected",
+                detail=f"Ends {_day(end)} · at yesterday's rate ~{_k(proj['short'])} short of goal")
     if pace_ok and p > r["ahead_pct"]:
-        add("ahead", "watch", f"Pacing {p:.0f}% — will reach goal before it ends {_day(end)}")
+        add("ahead", "watch", f"Pacing {p:.0f}% — will reach goal before it ends {_day(end)}",
+            value=f"{p:.0f}%", sub="pace",
+            detail=f"{_k(lt)} of {_k(goal)} · reaches goal before it ends {_day(end)}")
 
     # Ended yesterday under goal.
     if has_goal and not sponsor and end == data_day and lt < goal * r["ended_short_pct"] / 100:
         add("ended_short", "critical",
-            f"Ended {_day(end)} at {lt / goal * 100:.0f}% of goal ({_int(goal - lt)} short) — makegood?")
+            f"Ended {_day(end)} at {lt / goal * 100:.0f}% of goal ({_int(goal - lt)} short) — makegood?",
+            value=f"{lt / goal * 100:.0f}%", sub="of goal",
+            detail=f"Ended {_day(end)}, {_k(goal - lt)} short · makegood?")
 
     # Quality: below benchmark (lifetime) or a sharp drop yesterday.
     def drop_pp(num, den, prior, min_den, pp):
@@ -1726,33 +1759,46 @@ def direct_line_issues(row: dict, data_day: date, rules: dict | None = None) -> 
     dv_ = drop_pp("viewable_imps_1d", "measurable_imps_1d", row.get("view_prior"),
                   r["view_min_measurable_1d"], r["view_drop_pp"])
     if in_flight and dv_:
-        add("viewability", "watch", f"Viewability fell to {dv_[0]:.0f}% yesterday (was {dv_[1]:.0f}%)")
+        add("viewability", "watch", f"Viewability fell to {dv_[0]:.0f}% yesterday (was {dv_[1]:.0f}%)",
+            value=f"{dv_[0]:.0f}%", sub=f"was {dv_[1]:.0f}%",
+            detail=f"Down {dv_[1] - dv_[0]:.0f} pts yesterday")
     elif in_flight and row.get("view_band") == "red" and not math.isnan(v):
         add("viewability", "watch", f"Viewability {v:.0f}% (benchmark {float(vt):.0f}%)" if vt
-            else f"Viewability {v:.0f}%")
+            else f"Viewability {v:.0f}%", value=f"{v:.0f}%",
+            sub=f"bench {float(vt):.0f}%" if vt else "viewable",
+            detail="Below benchmark, lifetime")
 
     c, ct = _num(row.get("ctr")), row.get("ctr_target")
     ci, cc, cp = _num(row.get("impressions_1d")), _num(row.get("clicks_1d")), _num(row.get("ctr_prior"))
     if (in_flight and not math.isnan(ci) and ci >= r["ctr_min_imps_1d"] and not math.isnan(cc)
             and not math.isnan(cp) and cp >= r["ctr_min_prior_pct"]
             and cc / ci * 100 <= cp * r["ctr_drop_ratio"]):
-        add("ctr", "watch", f"CTR fell to {cc / ci * 100:.2f}% yesterday (was {cp:.2f}%)")
+        add("ctr", "watch", f"CTR fell to {cc / ci * 100:.2f}% yesterday (was {cp:.2f}%)",
+            value=f"{cc / ci * 100:.2f}%", sub=f"was {cp:.2f}%",
+            detail=f"Halved yesterday · {_int(cc)} clicks on {_k(ci)}")
     elif in_flight and row.get("ctr_band") == "red" and not math.isnan(c):
-        add("ctr", "watch", f"CTR {c:.2f}% (benchmark {float(ct):.2f}%)" if ct else f"CTR {c:.2f}%")
+        add("ctr", "watch", f"CTR {c:.2f}% (benchmark {float(ct):.2f}%)" if ct else f"CTR {c:.2f}%",
+            value=f"{c:.2f}%", sub=f"bench {float(ct):.2f}%" if ct else "CTR",
+            detail="Below benchmark, lifetime")
 
     if row.get("is_video"):
         vc, vct = _num(row.get("vcr_cell")), row.get("vcr_target")
         dvc = drop_pp("video_completes_1d", "video_starts_1d", row.get("vcr_prior"),
                       r["vcr_min_starts_1d"], r["vcr_drop_pp"])
         if in_flight and dvc:
-            add("vcr", "watch", f"Completion rate fell to {dvc[0]:.0f}% yesterday (was {dvc[1]:.0f}%)")
+            add("vcr", "watch", f"Completion rate fell to {dvc[0]:.0f}% yesterday (was {dvc[1]:.0f}%)",
+                value=f"{dvc[0]:.0f}%", sub=f"was {dvc[1]:.0f}%",
+                detail=f"Down {dvc[1] - dvc[0]:.0f} pts yesterday")
         elif in_flight and row.get("vcr_band") == "red" and not math.isnan(vc):
             add("vcr", "watch", f"Completion rate {vc:.0f}% (benchmark {float(vct):.0f}%)" if vct
-                else f"Completion rate {vc:.0f}%")
+                else f"Completion rate {vc:.0f}%", value=f"{vc:.0f}%",
+                sub=f"bench {float(vct):.0f}%" if vct else "VCR",
+                detail="Below benchmark, lifetime")
 
     s = _num(row.get("sivt"))
     if in_flight and row.get("sivt_band") == "red" and not math.isnan(s):
-        add("ivt", "critical", f"Sophisticated invalid traffic {s:.1f}% (DV; over 3%)")
+        add("ivt", "critical", f"Sophisticated invalid traffic {s:.1f}% (DV; over 3%)",
+            value=f"{s:.1f}%", sub="SIVT", detail="Sophisticated invalid traffic (DV) · limit 3%")
 
     order = {k: i for i, (k, _) in enumerate(DIGEST_KINDS)}
     return sorted(out, key=lambda x: order[x["kind"]])
