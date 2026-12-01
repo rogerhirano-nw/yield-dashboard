@@ -32,6 +32,7 @@ import json
 import logging
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
@@ -161,9 +162,21 @@ def gam_checks(line_ids: list[str]) -> dict[str, dict]:
                 "skip_inventory_check": bool(getattr(li, "skipInventoryCheck", False)),
                 "forecast": None,
             }
-        for la in _gam_all(lica_svc, "getLineItemCreativeAssociationsByStatement",
-                           f"lineItemId IN ({chunk}) AND status != 'DELETED'"):
-            if str(la.lineItemId) in out:
+    # LICAs in small batches, retried: GAM answers a long lineItemId IN (...)
+    # with a bare SERVER_ERROR now and then.
+    for i in range(0, len(ids), 25):
+        chunk = ",".join(map(str, ids[i:i + 25]))
+        for attempt in range(3):
+            try:
+                rows = _gam_all(lica_svc, "getLineItemCreativeAssociationsByStatement",
+                                f"lineItemId IN ({chunk})")
+                break
+            except Exception:  # noqa: BLE001
+                if attempt == 2:
+                    raise
+                time.sleep(3 * (attempt + 1))
+        for la in rows:
+            if str(la.lineItemId) in out and str(la.status) != "DELETED":
                 out[str(la.lineItemId)]["licas"].append({
                     "creative_id": la.creativeId, "status": str(la.status),
                     "sizes": [(z.width, z.height) for z in (getattr(la, "sizes", None) or [])]})
