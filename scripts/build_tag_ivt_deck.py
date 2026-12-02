@@ -156,7 +156,8 @@ def aggregate(rows: dict[int, dict], weights: dict[int, tuple[float, float]]) ->
         out["q_pre"].append(["YTD", _int(pv), _int(dv), _pct(disc)])
         out["q_sivt"].append(["YTD", _pct(t), _pct(d), _pct(v)])
         out.update(ytd_disc=disc, ytd_sivt=t, through=max(ms),
-                   max_month_sivt=max(sivt([m])[0] for m in ms))
+                   # the 1% claim covers every series on slide 9, not just overall
+                   max_month_sivt=max(max(sivt([m])) for m in ms))
     else:
         out["q_pre"].append(["YTD", DASH, DASH, DASH])
         out["q_sivt"].append(["YTD", DASH, DASH, DASH])
@@ -234,9 +235,13 @@ def fill_deck(agg: dict, year: int, out: Path, template: Path = TEMPLATE) -> Non
             elif "data through" in t and through:
                 import re
                 new = re.sub(r"data through \w+", f"data through {through}", t)
-            elif "far below the 1% goal" in t and agg["max_month_sivt"] is not None \
-                    and agg["max_month_sivt"] >= 0.01:
-                new = f"Sophisticated invalid traffic is measured against the 1% goal, month by month, {year}."
+            elif "below the 1% goal" in t and agg["max_month_sivt"] is not None:   # slide 9
+                new = (f"Sophisticated invalid traffic stays below the 1% goal, every month of {year}."
+                       if agg["max_month_sivt"] < 0.01 else
+                       f"Sophisticated invalid traffic is measured against the 1% goal, month by month, {year}.")
+            elif "stays far below 1%" in t and agg["max_month_sivt"] is not None:   # slide 2
+                new = t.replace("stays far below 1%", "stays below 1%" if agg["max_month_sivt"] < 0.01
+                                else "is measured against the 1% goal")
             if str(year) != ty:
                 new = new.replace(ty, str(year))
             if new != t:

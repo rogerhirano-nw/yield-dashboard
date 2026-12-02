@@ -109,3 +109,26 @@ def test_workbooks_store_formula_results(tmp_path):
     assert load_workbook(ga)["Y2026"]["F6"].value.startswith("=IFERROR(")              # formula still there
     d = load_workbook(gm, data_only=True)["inpage display 2026"]
     assert round(d["I8"].value, 4) == round(1 - 368_664_647 / 400_000_000, 4)
+
+
+def test_one_percent_wording(tmp_path):
+    """Slides 2 and 9 say 'below 1%' (not 'far below') while every monthly series stays
+    under 1%, and drop the claim the month any series reaches it."""
+    pytest.importorskip("pptx")
+    from pptx import Presentation
+
+    def texts(rows):
+        out = tmp_path / "d.pptx"
+        bt.fill_deck(bt.aggregate(rows, {}), 2026, out)
+        return [sh.text_frame.text for s in Presentation(str(out)).slides
+                for sh in s.shapes if sh.has_text_frame]
+
+    t = texts(_seed_rows())
+    assert not any("far below" in x for x in t)
+    assert any("sophisticated invalid traffic stays below 1%." in x for x in t)               # slide 2
+    assert "Sophisticated invalid traffic stays below the 1% goal, every month of 2026." in t  # slide 9
+    rows = _seed_rows()
+    rows[5]["sivt_display"] = 0.012          # one display month over 1%, overall may still be under
+    t = texts(rows)
+    assert not any("below 1%" in x or "below the 1% goal" in x for x in t)
+    assert any("measured against the 1% goal" in x for x in t)
