@@ -6,6 +6,17 @@ and why" index, keyed by PR. Newest first.
 
 
 
+## 2026-12-02 — Direct check flags paid social campaigns pacing behind
+
+The Direct check gains a **Social campaigns** section: Meta and LinkedIn
+campaigns whose spend is behind an even share of their platform budget, not
+spending, or paused mid-flight. Data comes from new shared tables
+(`social_campaigns`, `social_campaign_daily`, `social_feed_status`) loaded by
+seller-comms `campaign_feed.yml` (`social_pacing`) from a Supermetrics routine
+— a bridge until direct Meta/LinkedIn API pulls (licence ends 2026-12-15). A
+platform whose data doesn't reach the data day isn't graded. Rules and scope:
+`docs/digests_and_health_check.md` → *Paid social campaigns*.
+
 ## 2026-12-02 — TAG IVT deck: "below 1%", not "far below"
 
 With SIVT corrected, Oct–Nov display runs at 0.84%, so "far below 1%" on slides 2
