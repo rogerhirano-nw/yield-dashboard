@@ -366,3 +366,120 @@ def test_dv_targeting_changes_are_tracked():
     b = dl.gam_snapshot(gam(ivt_avoidance=True, vlp_floor=7))
     ch = dl.snapshot_changes(a, b)
     assert "DV IVT avoidance (ids ≠ 1) off → on" in ch and "DV viewability targeting (vlp ≥) off → 7" in ch
+
+
+# ── paid social (Meta + LinkedIn) ────────────────────────────────────────
+SOCIAL_NAME = "Newsweek_Direct_Health_NA_NA_NA_NA_Zoetis_Zoetis-2026-Sponsored-Content-Campaign_US_Multi_IO1124-3_Team-USA_BKaretny"
+
+
+def social(**kw):
+    """A 30-day, $300 Meta campaign on day 11 of its flight."""
+    c = {"platform": "meta", "campaign_id": "120", "name": SOCIAL_NAME, "status": "ACTIVE",
+         "start_date": DAY - timedelta(days=10), "end_date": DAY + timedelta(days=19), "budget": 300}
+    c.update(kw)
+    return c
+
+
+def spend(per_day, days=11):
+    return [{"date": DAY - timedelta(days=k), "spend": per_day} for k in range(days)]
+
+
+def soc_kinds(c, daily, **rules):
+    return {i["kind"]: i for i in dl.social_campaign_issues(c, daily, DAY, rules or None)}
+
+
+def test_social_on_pace_is_quiet():
+    assert soc_kinds(social(), spend(10)) == {}
+
+
+def test_social_behind_watch_and_act_today():
+    watch = soc_kinds(social(), spend(8.5))["behind"]           # 85% of even pace
+    assert watch["severity"] == "watch" and watch["value"] == "85%"
+    act = soc_kinds(social(), spend(5))["behind"]               # 50%
+    assert act["severity"] == "critical" and "needs $" in act["text"]
+
+
+def test_social_catching_up_stays_watch():
+    daily = spend(2, 11)
+    for k in range(3):
+        daily[k] = {"date": DAY - timedelta(days=k), "spend": 20}  # last 3 days beat the need
+    i = soc_kinds(social(), daily)["behind"]
+    assert i["severity"] == "watch" and "catching up" in i["text"]
+
+
+def test_social_no_spend_yesterday_is_act_today():
+    daily = spend(10)
+    daily[0]["spend"] = 0
+    assert soc_kinds(social(), daily)["no_spend"]["severity"] == "critical"
+
+
+def test_social_paused_mid_flight_and_completed_on_budget():
+    p = soc_kinds(social(status="PAUSED"), spend(5))
+    assert set(p) == {"paused"} and "unspent" in p["paused"]["text"]
+    assert soc_kinds(social(status="COMPLETED"), spend(30, 10)) == {}
+
+
+def test_social_scope_and_flight():
+    assert soc_kinds(social(name="EnterpriseAI_Boost_11.05.26"), spend(0)) == {}   # not a Direct campaign
+    assert soc_kinds(social(end_date=DAY), spend(0)) == {}                          # ended on the data day
+    assert soc_kinds(social(start_date=DAY), []) == {}                              # day one: no verdict
+    assert set(soc_kinds(social(budget=None), spend(0.0))) == {"no_spend"}          # no budget: no pace
+
+
+def test_social_names_and_io():
+    assert dl.social_display_name(SOCIAL_NAME) == "Zoetis — 2026 Sponsored Content Campaign"
+    assert dl.social_io(SOCIAL_NAME) == "IO1124-3"
+    assert dl.social_io("x_US_Social_IO1170_3_Team-USA_BKaretny") == "IO1170-3"
+    assert dl.social_io("x_Display_SO01149_Team") == "SO01149"
+
+
+def _social_db(tmp_path, report_dates):
+    import sqlalchemy as sa
+    eng = sa.create_engine(f"sqlite:///{tmp_path / 's.db'}")
+    with eng.begin() as c:
+        c.execute(sa.text("CREATE TABLE social_feed_status (platform text, report_date date)"))
+        c.execute(sa.text("CREATE TABLE social_campaigns (platform text, campaign_id text, name text, status text,"
+                          " start_date date, end_date date, budget numeric, budget_kind text)"))
+        c.execute(sa.text("CREATE TABLE social_campaign_daily (platform text, campaign_id text, date date,"
+                          " impressions int, clicks int, spend numeric)"))
+        for p, rd in report_dates.items():
+            c.execute(sa.text("INSERT INTO social_feed_status VALUES (:p, :rd)"), {"p": p, "rd": rd})
+        for p, cid, per_day in (("meta", "120", 5), ("linkedin", "900", 5), ("meta", "121", 10)):
+            c.execute(sa.text("INSERT INTO social_campaigns VALUES (:p, :cid, :n, 'ACTIVE', :s, :e, 300, 'lifetime')"),
+                      {"p": p, "cid": cid, "n": SOCIAL_NAME, "s": DAY - timedelta(days=10),
+                       "e": DAY + timedelta(days=19)})
+            for k in range(11):
+                c.execute(sa.text("INSERT INTO social_campaign_daily VALUES (:p, :cid, :d, 100, 1, :sp)"),
+                          {"p": p, "cid": cid, "d": DAY - timedelta(days=k), "sp": per_day})
+    return eng
+
+
+def test_load_social_grades_fresh_platforms_only(tmp_path):
+    import direct_digest as dd
+    s = dd.load_social(_social_db(tmp_path, {"meta": DAY, "linkedin": DAY - timedelta(days=2)}), DAY)
+    assert [f["row"]["campaign_id"] for f in s["found"]] == ["120"]   # 121 on pace; LinkedIn stale
+    assert s["checked"] == 2 and s["found"][0]["severity"] == "critical"
+    assert len(s["notes"]) == 1 and s["notes"][0].startswith("LinkedIn data only reaches Sat Nov 28")
+
+
+def test_load_social_without_tables_is_none(tmp_path):
+    import sqlalchemy as sa
+    import direct_digest as dd
+    assert dd.load_social(sa.create_engine(f"sqlite:///{tmp_path / 'e.db'}"), DAY) is None
+
+
+def test_social_section_rendering(tmp_path):
+    import direct_digest as dd
+    s = dd.load_social(_social_db(tmp_path, {"meta": DAY, "linkedin": DAY - timedelta(days=2)}), DAY)
+    empty = dl.digest_rows([], {})
+    assert dd.subject(empty, DAY, s) == "Direct check — 1 social behind (Mon Nov 30)"
+    text = dd.render_text(empty, 0, DAY, DAY + timedelta(days=1), "", {}, {}, (), s)
+    assert "SOCIAL CAMPAIGNS (1 of 2 behind or off)" in text
+    assert "[Act today] Zoetis — 2026 Sponsored Content Campaign" in text
+    assert "Meta · IO1124-3 · BKaretny · budget $300" in text
+    assert "! LinkedIn data only reaches" in text
+    page = dd.render_html(empty, 0, DAY, DAY + timedelta(days=1), "", {}, {}, (), s)
+    assert page.isascii() and "Social campaigns" in page and "Behind pace" in page
+    assert "Nothing to flag" not in page
+    # no social tables: the email is exactly as before
+    assert dd.subject(empty, DAY, None) == "Direct check — ✅ nothing to flag (Mon Nov 30)"

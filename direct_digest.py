@@ -109,6 +109,51 @@ def data_day(df: pd.DataFrame, today: date) -> date:
     return today - timedelta(days=1)
 
 
+# ── paid social (Meta + LinkedIn) ──────────────────────────────────────
+def load_social(engine, day: date, rules: dict | None = None) -> dict | None:
+    """The social section: campaigns with issues as of ``day``, how many were
+    checked, and a note per platform whose data doesn't reach ``day`` (those
+    platforms are not graded — never flag on stale numbers). None when the
+    social tables don't exist yet (the section is left out)."""
+    try:
+        with engine.connect() as c:
+            status = pd.read_sql(sa.text("SELECT platform, report_date FROM social_feed_status"), c)
+            camps = pd.read_sql(sa.text("SELECT * FROM social_campaigns"), c)
+            daily = pd.read_sql(sa.text(
+                "SELECT platform, campaign_id, date, spend FROM social_campaign_daily WHERE date <= :d"),
+                c, params={"d": day})
+    except Exception as exc:  # noqa: BLE001 — no social tables yet, or the read failed
+        log.warning("social tables unavailable (%s)", str(exc)[:200])
+        return None
+    notes, fresh = [], set()
+    for r in status.to_dict("records"):
+        rd = dl._d(r["report_date"])
+        label = dl.SOCIAL_PLATFORM_LABEL.get(r["platform"], r["platform"])
+        if rd is not None and rd >= day:
+            fresh.add(r["platform"])
+        else:
+            notes.append(f"{label} data only reaches {rd:%a %b} {rd.day}, so its campaigns weren't checked today."
+                         if rd else f"No {label} data loaded, so its campaigns weren't checked today.")
+    by_id: dict = {}
+    for r in daily.to_dict("records"):
+        by_id.setdefault((r["platform"], str(r["campaign_id"])), []).append(r)
+    found, checked = [], 0
+    for c in camps.to_dict("records"):
+        if c["platform"] not in fresh:
+            continue
+        rows = by_id.get((c["platform"], str(c["campaign_id"])), [])
+        issues = dl.social_campaign_issues(c, rows, day, rules)
+        start, end = dl._d(c.get("start_date")), dl._d(c.get("end_date"))
+        if issues:
+            found.append({"row": c, "issues": issues,
+                          "severity": "critical" if any(i["severity"] == "critical" for i in issues) else "watch",
+                          "spent": sum(float(x.get("spend") or 0) for x in rows)})
+        if start and start <= day and (end is None or end > day) and dl.social_in_scope(c, rules):
+            checked += 1
+    found.sort(key=lambda f: (f["severity"] != "critical", -(float(f["row"].get("budget") or 0))))
+    return {"found": found, "checked": checked, "notes": notes}
+
+
 # ── live GAM checks: creatives + delivery forecast ──────────────────────
 GAM_V = "v202605"
 
@@ -385,17 +430,44 @@ def _owner(row: dict, cfg: dict) -> str:
     return f"AM {am}" if am else "AM unassigned"
 
 
-def subject(dg: dict, day: date) -> str:
+def subject(dg: dict, day: date, social: dict | None = None) -> str:
     when = f"{day:%a %b} {day.day}"
     secs = {k: rows for k, _, _, rows in dg["sections"]}
     fix = len(secs.get("fix", []))
-    if not dg["sections"]:
+    soc = len((social or {}).get("found") or [])
+    if not dg["sections"] and not soc:
         return f"Direct check — ✅ nothing to flag ({when})"
     bits = [f"{fix} to fix in GAM"] if fix else []
-    bits.append(f"{dg['new']} new" if not dg["first_run"] else f"{dg['lines']} lines flagged")
+    if dg["sections"]:
+        bits.append(f"{dg['new']} new" if not dg["first_run"] else f"{dg['lines']} lines flagged")
     if dg["open"]:
         bits.append(f"{dg['open']} still open")
+    if soc:
+        bits.append(f"{soc} social behind")
     return f"Direct check — {', '.join(bits)} ({when})"
+
+
+SOCIAL_TITLE = "Social campaigns"
+SOCIAL_HELP = ("Paid Meta and LinkedIn campaigns: spend to date against an even share of the platform budget. "
+               "Under 90% of even pace is Watch, under 75% is Act today unless the last 3 days are catching up. "
+               "Fix it in the platform's ads manager.")
+
+
+def _social_label(c: dict) -> str:
+    return dl.social_display_name(c.get("name")) or str(c.get("campaign_id"))
+
+
+def _social_meta(c: dict) -> str:
+    name = str(c.get("name") or "")
+    ae = name.rsplit("_", 1)[-1] if name.count("_") >= 8 else None
+    bits = [dl.SOCIAL_PLATFORM_LABEL.get(c.get("platform"), str(c.get("platform"))), dl.social_io(name), ae]
+    if c.get("budget"):
+        bits.append(f"budget ${float(c['budget']):,.0f}")
+    s_, e_ = dl._d(c.get("start_date")), dl._d(c.get("end_date"))
+    if s_ and e_:
+        bits.append(f"{s_:%b} {s_.day}–{e_:%b} {e_.day}")
+    bits.append(f"campaign {c.get('campaign_id')}")
+    return " · ".join(str(b) for b in bits if b)
 
 
 def _stale_note(day: date, today: date) -> str | None:
@@ -411,7 +483,7 @@ def _age(r: dict) -> str:
     return f"Day {r['streak']}" + (" — escalated" if r["escalated"] else ", still open")
 
 
-def render_text(dg, checked, day, today, network, cfg, lookup, notes=()) -> str:
+def render_text(dg, checked, day, today, network, cfg, lookup, notes=(), social=None) -> str:
     out = [f"Direct campaign check — data through {day:%A %b} {day.day}"]
     out.append("First run: from tomorrow each row says whether it's new or still open." if dg["first_run"] else
                f"{dg['new']} new · {dg['open']} still open · {len(dg['fixed'])} fixed since last run · "
@@ -431,6 +503,15 @@ def render_text(dg, checked, day, today, network, cfg, lookup, notes=()) -> str:
                 out.append(f"      {' '.join(r['changes'])}")
             url = _gam_url(row, network)
             out.append(f"      {_owner(row, cfg)} · {_meta(row)}" + (f" · {url}" if url else ""))
+    if social and (social["found"] or social["notes"]):
+        out += ["", f"{SOCIAL_TITLE.upper()} ({len(social['found'])} of {social['checked']} behind or off)",
+                f"  {SOCIAL_HELP}"]
+        out += [f"  ! {n}" for n in social["notes"]]
+        for f in social["found"]:
+            out.append(f"  [{SEVERITY[f['severity']]}] {_social_label(f['row'])}")
+            for i in f["issues"]:
+                out.append(f"      - {i['text']}")
+            out.append(f"      {_social_meta(f['row'])}")
     if dg["fixed"]:
         out += ["", f"FIXED SINCE LAST RUN ({len(dg['fixed'])})"]
         for lid in dg["fixed"]:
@@ -515,7 +596,37 @@ def _row_html(r: dict, network: str, cfg: dict, first: bool) -> str:
         + '</td></tr></table></td></tr>')
 
 
-def render_html(dg, checked, day, today, network, cfg, lookup, notes=()) -> str:
+def _social_row_html(f: dict, first: bool) -> str:
+    e = html.escape
+    c, issues = f["row"], f["issues"]
+    col = C["critical"] if f["severity"] == "critical" else C["watch"]
+    head = issues[0]
+    lines = "".join(
+        f'<div style="color:{C["text2"]}; font-size:12px; line-height:17px; padding-top:2px;">'
+        f'<strong style="color:{C["link"]};">{e(SOCIAL_KIND_LABEL.get(i["kind"], i["kind"]))}</strong> '
+        f'&middot; {e(i["text"])}</div>' for i in issues)
+    top = "" if first else _border("top", C["divider_in"])
+    chip = _tag(SEVERITY[f["severity"]], C["crit_chip_bg"] if f["severity"] == "critical" else C["watch_chip_bg"],
+                C["crit_chip_fg"] if f["severity"] == "critical" else C["watch_chip_fg"])
+    return (
+        f'<tr><td style="padding:0; {top}"><table role="presentation" cellpadding="0" cellspacing="0" border="0" '
+        'width="100%" style="table-layout:fixed;"><tr>'
+        f'<td valign="top" style="padding-top:11px; padding-right:10px; padding-bottom:11px; padding-left:14px; '
+        f'word-wrap:break-word;">'
+        f'<div style="color:{C["text"]}; font-size:13px; font-weight:600; line-height:18px;">'
+        f'{e(_social_label(c))}&nbsp; {chip}</div>' + lines
+        + f'<div style="color:{C["label"]}; font-size:10.5px; padding-top:4px;">{e(_social_meta(c))}</div></td>'
+        f'<td valign="top" align="right" width="80" style="padding-top:10px; padding-right:12px; padding-bottom:10px;">'
+        f'<div style="color:{col}; font-size:16px; font-weight:700; line-height:20px; white-space:nowrap;">'
+        f'{e(head.get("value") or "")}</div>'
+        f'<div style="color:{C["label"]}; font-size:10px; white-space:nowrap;">{e(head.get("sub") or "")}</div>'
+        '</td></tr></table></td></tr>')
+
+
+SOCIAL_KIND_LABEL = {"behind": "Behind pace", "no_spend": "Not spending", "paused": "Not running"}
+
+
+def render_html(dg, checked, day, today, network, cfg, lookup, notes=(), social=None) -> str:
     e = html.escape
     pad = "padding-right:28px; padding-left:28px;"
     p = [f'<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" {_bg(C["page"])} '
@@ -557,7 +668,7 @@ def render_html(dg, checked, day, today, network, cfg, lookup, notes=()) -> str:
                  f'{_border("bottom", C["att_border"])}">'
                  f'<div style="color:{C["att_fg"]}; font-size:13px; line-height:1.5;">{"<br>".join(notes_)}</div>'
                  '</td></tr>')
-    if not dg["sections"]:
+    if not dg["sections"] and not (social and social["found"]):
         p.append(f'<tr><td style="padding-top:24px; padding-bottom:24px; {pad} color:{C["text2"]}; font-size:14px;">'
                  'Nothing to flag: every running Direct line is delivering, on pace, has its creatives and '
                  'is within benchmarks.</td></tr>')
@@ -576,6 +687,27 @@ def render_html(dg, checked, day, today, network, cfg, lookup, notes=()) -> str:
         for k, r in enumerate(rows):
             p.append(_row_html(r, network, cfg, k == 0))
         p.append('</table></td></tr>')
+
+    if social and (social["found"] or social["notes"]):
+        crit = sum(f["severity"] == "critical" for f in social["found"])
+        badge = (f'&nbsp;<span style="color:{C["critical"]}; font-size:12px; font-weight:600;">'
+                 f'&middot; {crit} act today</span>' if crit else "")
+        p.append(f'<tr><td style="padding-top:22px; padding-bottom:8px; {pad}">'
+                 f'<div style="color:{C["text"]}; font-size:15px; font-weight:600;">{SOCIAL_TITLE} '
+                 f'<span style="color:{C["label"]}; font-weight:400;">{len(social["found"])} of '
+                 f'{social["checked"]}</span>{badge}</div>'
+                 f'<div style="color:{C["text2"]}; font-size:12px; line-height:16px; padding-top:3px;">'
+                 f'{e(SOCIAL_HELP)}</div>'
+                 + "".join(f'<div style="color:{C["att_fg"]}; font-size:12px; line-height:16px; padding-top:4px;">'
+                           f'{e(n)}</div>' for n in social["notes"])
+                 + '</td></tr>')
+        if social["found"]:
+            p.append(f'<tr><td style="padding-top:0; padding-bottom:4px; {pad}">'
+                     f'<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" '
+                     f'{_bg(C["body"])} {_border()} {_radius(6)}">')
+            for k, f in enumerate(social["found"]):
+                p.append(_social_row_html(f, k == 0))
+            p.append('</table></td></tr>')
 
     if dg["fixed"]:
         items = []
@@ -600,7 +732,8 @@ def render_html(dg, checked, day, today, network, cfg, lookup, notes=()) -> str:
              'Watch items open 5 runs in a row move to Act today. '
              f'<strong style="color:{C["link"]};">yield-dashboard</strong> &middot; GAM delivery through the data day, '
              'graded with the dashboard&rsquo;s Campaigns benchmarks; creatives, forecasts and settings read live '
-             f'from GAM; SIVT from DoubleVerify. <a href="{e(DASHBOARD_URL)}" style="color:{C["link"]};">'
+             f'from GAM; SIVT from DoubleVerify; paid social from Meta and LinkedIn '
+             f'(via Supermetrics). <a href="{e(DASHBOARD_URL)}" style="color:{C["link"]};">'
              'Open the dashboard</a>.</div></td></tr>')
     p.append('</table>'
              '<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="640" '
@@ -791,10 +924,14 @@ def main(argv=None) -> int:
     dg = dl.digest_rows(found, hist, live, changes, rules)
     dg["fixed_changes"] = {lid: changes.get(lid, []) for lid in dg["fixed"]}
     network = str(cfg.get("gam_network_id") or os.environ.get("GAM_NETWORK_ID") or GAM_NETWORK_ID)
-    subj = subject(dg, day)
+    social = load_social(engine, day, rules)
+    if social is not None:
+        log.info("social: %d of %d campaigns flagged; %s", len(social["found"]), social["checked"],
+                 social["notes"] or "data current")
+    subj = subject(dg, day, social)
     notes = [gam_note] if gam_note else []
-    text = render_text(dg, checked, day, today, network, cfg, lookup, notes)
-    body = render_html(dg, checked, day, today, network, cfg, lookup, notes)
+    text = render_text(dg, checked, day, today, network, cfg, lookup, notes, social)
+    body = render_html(dg, checked, day, today, network, cfg, lookup, notes, social)
     print(subj, "\n", text, sep="")
     if a.html:
         a.html.write_text(body)

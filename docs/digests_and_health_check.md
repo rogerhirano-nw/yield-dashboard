@@ -198,6 +198,43 @@ are still part of the daily sweep (they feed nothing else today).
 
 **Since 2026-11-28 the health check and sweep alerts send as adops@newsweek.com** through the AdOps Power Automate flow (`adops_mail.py`, secret `MAIL_WEBHOOK_URL`), falling back to agentmail on any error. Temporary: the flow runs on Roger's Outlook connection; the durable path is the reporting@ Graph app (PR #430) once IT consents. Digest scripts share the outbound `POST /v0/inboxes/<inbox_id>/messages/send` pattern from `apple-news/daily_report.py`, triggered externally via `workflow_dispatch` by the Azure Logic Apps scheduler (`docs/azure_scheduler.md`; was cron-job.org until 2026-11-27) (GitHub-native `schedule:` drifts hours late), and support a local dry-run — `python <script> --dry-run` (needs `DATABASE_URL` in env; the flag skips the send only).
 
+### Paid social campaigns (Meta + LinkedIn)
+
+A **Social campaigns** section lists paid social campaigns pacing behind their
+platform budget (added 2026-12-02 at Roger's request; GAM lines were the only
+thing graded before). Rules: `dl.social_campaign_issues` (tests in
+`tests/test_direct_digest.py`), loaded by `direct_digest.load_social`.
+
+- **Source.** Tables `social_campaigns`, `social_campaign_daily` and
+  `social_feed_status` in the shared DB, written each morning (~8 AM ET, before
+  the 9 AM check) by seller-comms `campaign_feed.yml` (campaign
+  `social_pacing`, `campaign_feeds/social_pacing.py`). A Claude routine pulls
+  them from **Supermetrics** (Meta "Newsweek Social Boost"
+  act_254268801930116, LinkedIn "Newsweek" 514442397) and dispatches that
+  workflow, the same bridge as the PepsiCo/IO1170 feeds. **This is a bridge:
+  the Supermetrics licence ends 2026-12-15 and the routine lives on Roger's
+  claude.ai account.** The replacement is a direct Meta Marketing API + LinkedIn
+  Marketing API pull (Newsweek-owned logins) that fills the same three tables;
+  the Direct check doesn't change. See `docs/handover.md`.
+- **Pace** = spend to date ÷ (budget × days elapsed ÷ flight days). Budget is
+  the platform's lifetime budget (Meta: summed over ad sets; LinkedIn: campaign
+  total budget), or daily budget × flight days. Under 90% → Watch, under 75% →
+  Act today unless the last 3 days' average spend already beats the daily need.
+  Platforms pace a lifetime budget themselves, so falling behind is a delivery
+  problem (audience, bid, creative, approval), not a setting.
+- **Not spending**: ACTIVE, past day one, $0 on the data day → Act today.
+  **Not running**: PAUSED (or anything not ACTIVE) while the flight still runs
+  → Watch, with the unspent budget; a LinkedIn COMPLETED campaign that spent
+  its budget is fine.
+- **Scope**: names containing `_Direct_` (sold Direct campaigns; webinar and
+  rankings boosts are skipped), in flight past the data day.
+- **Never stale.** A platform whose `social_feed_status.report_date` is before
+  the data day isn't graded; the section says "LinkedIn data only reaches …".
+  No social tables at all → no section (the email is as before).
+- No day-to-day memory yet (no New / Day N tags) — each run stands alone.
+- Limitation: Supermetrics returns LinkedIn campaigns only once they have
+  delivered, so a LinkedIn campaign that never started isn't seen.
+
 ## Weekly user-ID audit (`uid_audit.yml`)
 
 Mondays 11:17 UTC on GitHub's own scheduler (not a Logic App: it's

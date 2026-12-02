@@ -2518,3 +2518,105 @@ def uid_setup_from_audit(df) -> tuple[str, dict[str, bool]] | None:
         return None
     setup = {str(m): str(s).lower() in ("true", "1", "t") for m, s in zip(conf["module"], conf["sent"])}
     return str(last["run_at"].iloc[0])[:10], setup
+
+
+# ── Direct check: paid social campaigns (Meta + LinkedIn) ────────────────
+# Rows come from social_campaigns / social_campaign_daily (loaded each
+# morning by seller-comms campaign_feed.yml, campaign "social_pacing"; source
+# Supermetrics until direct Meta/LinkedIn API pulls replace it). A campaign is
+# paced against its platform budget: spend to date vs an even share of the
+# budget for the days elapsed — the platforms pace a lifetime budget
+# themselves, so falling behind means delivery trouble (audience, bid,
+# creative, approval), not a setting.
+SOCIAL_DEFAULTS = {
+    "social_behind_pct": 90.0,       # under this share of even pace → Watch (same as GAM's amber)
+    "social_critical_pct": 75.0,     # under this → Act today (GAM's red), unless catching up
+    "social_min_days": 2,            # pace on day one is noise
+    "social_catchup_days": 3,        # last N days' average spend beats the daily need → catching up
+    # Only Newsweek Direct campaigns (naming convention); internal boosts
+    # (webinars, rankings) aren't sold and aren't checked.
+    "social_name_contains": ["_Direct_"],
+}
+SOCIAL_LIVE = {"ACTIVE"}
+SOCIAL_PLATFORM_LABEL = {"meta": "Meta", "linkedin": "LinkedIn"}
+_IO_RE = re.compile(r"(?:^|_)((?:IO|SO)\d+(?:[-_]\d+)?)(?:_|$)", re.I)
+
+
+def social_display_name(name) -> str:
+    """"<Advertiser> — <Campaign>" for convention names, else the raw name."""
+    raw = "" if name is None else str(name)
+    return line_item_display_name(raw) if raw.count("_") >= 8 else raw
+
+
+def social_io(name) -> str | None:
+    """The IO/SO number in a campaign name (IO1124-3, IO1170_3, SO01149)."""
+    m = _IO_RE.search(str(name or ""))
+    return m.group(1).replace("_", "-") if m else None
+
+
+def social_in_scope(c: dict, rules: dict | None = None) -> bool:
+    """A Direct campaign by name (``social_name_contains``)."""
+    keys = {**SOCIAL_DEFAULTS, **(rules or {})}["social_name_contains"]
+    return not keys or any(k in str(c.get("name") or "") for k in keys)
+
+
+def social_campaign_issues(c: dict, daily: list[dict], day: date, rules: dict | None = None) -> list[dict]:
+    """Issues for one social campaign as of ``day`` (the last full day of
+    data). ``c``: a social_campaigns row; ``daily``: its social_campaign_daily
+    rows. Returns ``[{kind, severity, text, value, sub}]``, empty when the
+    campaign is fine, not in flight past ``day``, or not a Direct campaign.
+
+    - ``paused``: not ACTIVE on the platform while the flight still runs (Watch).
+    - ``no_spend``: ACTIVE, past day one, and spent nothing on ``day`` (Act today).
+    - ``behind``: spend to date under ``social_behind_pct`` of an even share of
+      the budget (Act today under ``social_critical_pct`` unless the last
+      ``social_catchup_days`` average already beats the daily need).
+    """
+    r = {**SOCIAL_DEFAULTS, **(rules or {})}
+    if not social_in_scope(c, rules):
+        return []
+    start, end = _d(c.get("start_date")), _d(c.get("end_date"))
+    if start is None or start > day or (end is not None and end <= day):
+        return []
+    status = str(c.get("status") or "").upper()
+    rows = [x for x in daily if (d := _d(x.get("date"))) is not None and d <= day]
+    spend_by_day: dict = {}
+    for x in rows:
+        spend_by_day[_d(x["date"])] = spend_by_day.get(_d(x["date"]), 0.0) + float(x.get("spend") or 0)
+    spent = sum(spend_by_day.values())
+    days_in = (day - start).days + 1
+    days_left = (end - day).days if end else None
+    budget = float(c["budget"]) if c.get("budget") not in (None, "") and float(c["budget"]) > 0 else None
+    out = []
+
+    def add(kind, severity, text, value=None, sub=None):
+        out.append({"kind": kind, "severity": severity, "text": text, "value": value, "sub": sub})
+
+    left = f" with {days_left} day{'s' if days_left != 1 else ''} left" if days_left is not None else ""
+    if status not in SOCIAL_LIVE:
+        if budget and spent >= 0.98 * budget:  # LinkedIn marks a campaign COMPLETED once its budget is spent
+            return out
+        unspent = f" and ${budget - spent:,.0f} of ${budget:,.0f} unspent" if budget else ""
+        add("paused", "watch", f"{status.title().replace('_', ' ') or 'Not active'} on "
+            f"{SOCIAL_PLATFORM_LABEL.get(c.get('platform'), c.get('platform'))}{left}{unspent}",
+            value=status.split("_")[-1].title() or "Off", sub="status")
+        return out
+    if days_in >= r["social_min_days"] and spend_by_day.get(day, 0.0) <= 0:
+        add("no_spend", "critical", f"No spend on {_day(day)} (${spent:,.0f} to date)", value="$0", sub="yesterday")
+    if budget and end and days_in >= r["social_min_days"]:
+        total = (end - start).days + 1
+        expected = budget * days_in / total
+        pace = spent / expected * 100 if expected else float("nan")
+        if not math.isnan(pace) and pace < r["social_behind_pct"]:
+            need = (budget - spent) / days_left if days_left else float("nan")
+            recent_days = [day - timedelta(days=k) for k in range(r["social_catchup_days"])]
+            recent = sum(spend_by_day.get(d, 0.0) for d in recent_days) / len(recent_days)
+            catching = days_left and recent >= need
+            sev = "critical" if pace < r["social_critical_pct"] and not catching else "watch"
+            bits = [f"${spent:,.0f} of ${budget:,.0f} spent", f"${expected:,.0f} expected by now"]
+            if days_left:
+                bits.append(f"needs ${need:,.0f}/day for {days_left} days, last {len(recent_days)} days "
+                            f"averaged ${recent:,.0f}" + (" (catching up)" if catching else ""))
+            add("behind", sev, f"Pacing {pace:.0f}% · " + " · ".join(bits), value=f"{pace:.0f}%", sub="pace")
+    # Act today first
+    return sorted(out, key=lambda i: i["severity"] != "critical")
