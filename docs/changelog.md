@@ -6,6 +6,16 @@ and why" index, keyed by PR. Newest first.
 
 
 
+## 2026-12-02 — Direct check flags paid social campaigns pacing behind
+
+The Direct check gains a **Social campaigns** section: Meta and LinkedIn
+campaigns whose spend is behind an even share of their platform budget, not
+spending, or paused mid-flight. Data comes from new shared tables
+(`social_campaigns`, `social_campaign_daily`, `social_feed_status`) loaded by
+seller-comms `campaign_feed.yml` (`social_pacing`) from a Supermetrics routine
+— a bridge until direct Meta/LinkedIn API pulls (licence ends 2026-12-15). A
+platform whose data doesn't reach the data day isn't graded. Rules and scope:
+`docs/digests_and_health_check.md` → *Paid social campaigns*.
 ## 2026-12-01 — TAG IVT: the two SharePoint workbooks, built from their own templates
 
 The monthly TAG run now produces `DV-GA_discrepancy_<year>.xlsx` and
