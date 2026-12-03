@@ -58,18 +58,44 @@ Applications**; either is fine — the point is "this app, this one mailbox".)
 The Confiant jobs run outside Actions (launchd, `.env`); add the same four
 keys to that `.env` to switch them.
 
+## Status (2026-12-03)
+| Step | State |
+|---|---|
+| IT: app permissions Mail.Read + Mail.Send | ✅ granted 2026-11-30 |
+| Repo secrets `GRAPH_TENANT_ID` / `GRAPH_CLIENT_ID` / `GRAPH_CLIENT_SECRET` | ✅ set 2026-11-27 |
+| Code (`graph_mail.py`, readers and senders) | ✅ merged (#508); listing fix #509 |
+| `GRAPH_MAILBOX` (the on-switch) | ⏸ off: set and tested 2026-12-03, removed again (below) |
+| The Trade Desk: Chumba report → reporting@ | ⏳ asked the client 2026-12-03 |
+| DoubleVerify: Attention + IVT reports → reporting@ | ☐ not yet |
+| seller-comms `ttd_cpa_report.py` (Chumba email + Teams card) | ☐ still reads agentmail directly; switch it too |
+
+**First test, 2026-12-03.** With `GRAPH_MAILBOX` set, the sweep logged in to
+reporting@ fine but found no DV Attention, DV IVT or Chumba report there
+(reporting@ only gets some other TTD reports, e.g. "Daily OpenAds and OpenPath
+Report", which it forwards to agentmail). DV and TTD wrote 0 rows, so the
+switch was removed and agentmail reads as before; no data was lost. The same
+run exposed a bad URL in the newest-messages fallback (fixed in #509, which
+also logs the mailbox's newest subjects when nothing matches). Re-test once a
+report of each kind has landed in reporting@.
+
 ## 3. Point the vendors at reporting@
 - **DoubleVerify** — add reporting@newsweek.com as a recipient on both
   scheduled Pinnacle reports ("Unified Analytics Report: Attention Metrics"
   and "…: IVT"). Keep agentmail on them until cutover is verified.
 - **The Trade Desk** — add reporting@ to the "Newsweek Chumba Casino
-  Performance report" schedule (and any future flight's report).
+  Performance report" schedule (and any future flight's report). Requested
+  from the client 2026-12-03.
+- **seller-comms** — `ttd_cpa_report.py` (the 08:00 Chumba CPA email to the AE
+  and the Teams card) reads the same TTD export from agentmail on its own
+  (`AGENTMAIL_*` secrets in that repo). It must move to reporting@ as well
+  before agentmail can be closed.
 - Alternatively, during the overlap, forward the reports from reporting@ to
   the agentmail inbox — no vendor change needed on day one.
 
 ## 4. Cutover check
 1. Wait until reporting@ has at least one of each report.
-2. Set `GRAPH_MAILBOX`, then dispatch `refresh_dv.yml` and `refresh_ttd.yml`.
+2. Set `GRAPH_MAILBOX`, then dispatch `refresh.yml` (the standalone
+   `refresh_dv.yml` / `refresh_ttd.yml` are disabled; the sweep runs both).
    The logs should read `Graph search: … match …` and `Parsed N rows … (Graph)`.
 3. Dispatch `health_check.yml`: all green, and the digest arrives **from
    reporting@newsweek.com**.
