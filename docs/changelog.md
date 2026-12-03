@@ -4,7 +4,8 @@ Chronological record of shipped work. Durable "how it works" detail lives in
 `CLAUDE.md` (the feature/design sections); this file is the "what changed when,
 and why" index, keyed by PR. Newest first.
 
-
+## 2026-12-03 — Handover: Report mail flows move to a new Outlook connection only after Send As
+`docs/handover.md` item 3 now gates the *Send an email* step of both Report mail flows on IT granting Send As on adops@ (an early swap on 2026-12-02 stopped health, digest and seller mail), and *When something is red* says the apple-news flow no longer marks successful runs Failed (its Terminate step now runs only after a failure alert).
 
 ## 2026-12-02 — Direct check flags paid social campaigns pacing behind
 
