@@ -67,6 +67,7 @@ def build_spec(shots_dir: Path, ae_names: dict) -> dict:
     page = re.sub(r"^https?://(www\.)?", "", m.get("article_url", "")).split("?")[0]
     shots = []
     apple = m.get("surface") == "apple_news"
+    placed = m.get("surface") == "placed"  # place_creatives.py: programmatic lines, placed not served
 
     def order(p):  # desktop first; names the pattern doesn't know (e.g. a second "_t2" frame) last
         m = SHOT.match(p.name)
@@ -87,10 +88,12 @@ def build_spec(shots_dir: Path, ae_names: dict) -> dict:
         if (shots_dir / f"{base}_clip.mp4").exists() and (shots_dir / f"{base}_context.png").exists():
             sh["clip"], sh["poster"] = f"{base}_clip.mp4", f"{base}_context.png"
         r = (m.get("rendered") or {}).get(base)
-        if r and r.get("placement"):  # the renderer knows the placement (native cards, 1x1 sponsorship art)
+        if r and r.get("placement") and apple:  # the renderer knows the placement (native cards, 1x1 sponsorship art)
             sh["title"] = f"{r['placement']} on Apple News (iPhone)"
             sh["alt"] = f"{adv} {r['placement'].lower()} rendered as Apple News shows it, iPhone"
-        if r:  # Apple News: say exactly what this is
+        if r and r.get("note"):  # placed creatives: say exactly what this is
+            sh["verified"] = r["note"]
+        elif r:  # Apple News: say exactly what this is
             sh["verified"] = f"rendered from GAM creative {r.get('creative') or g['cid']} · not an in-app capture"
         v = (m.get("verified") or {}).get(base)
         if v:  # what GAM's own ad tag said this slot served: the slide's evidence
@@ -101,6 +104,10 @@ def build_spec(shots_dir: Path, ae_names: dict) -> dict:
             "summary_note": ("Apple News ads serve inside Apple's News app, which can't be captured from the web. "
                              "Each slide is the line's creative exactly as GAM serves it, rendered into a Newsweek "
                              "story laid out the way Apple News shows it on iPhone." if apple else
+                             "This is a programmatic line: its ads were served by the buyer's DSP, so GAM can't "
+                             "put them on a page for a screenshot. Each slide is the buyer's creative exactly as "
+                             f"{m.get('source') or 'GAM Creative review'} shows it, placed into a matching ad slot "
+                             "on a live newsweek.com article." if placed else
                              "Every creative on the line, shot in context on a live newsweek.com article."),
             "facts": [["Advertiser", adv], ["Campaign", camp], ["GAM order", m.get("order_id", "")],
                       ["Line item", m.get("line_item_id", "")], ["Page", page]],
@@ -109,8 +116,11 @@ def build_spec(shots_dir: Path, ae_names: dict) -> dict:
         spec["cover_footer"] = f"Rendered {m.get('captured', '')} · Apple News"
         spec["summary_title"] = "What ran, and how it appears in Apple News"
         spec["facts"] = [["Story", page] if f[0] == "Page" else f for f in spec["facts"]]
+    if placed:
+        spec["cover_footer"] = f"Placed {m.get('captured', '')} · newsweek.com"
+        spec["summary_title"] = "What ran, and where it appears"
     dv = m.get("delivery") or {}
-    if apple and dv:  # Apple News decks carry delivery beside the shots, as the AE decks do
+    if (apple or placed) and dv:  # Apple News decks carry delivery beside the shots, as the AE decks do
         flight = " To ".join(x for x in (dv.get("start"), dv.get("end")) if x)
         imp, clk = int(dv.get("impressions") or 0), int(dv.get("clicks") or 0)
         spec["facts"] += ([["Flight", flight]] if flight else []) + [
