@@ -2128,9 +2128,31 @@ def gam_snapshot(gam: dict) -> dict:
             "targeting": gam.get("targeting_hash"), "modified": gam.get("modified")}
 
 
+# Said when GAM shows an edit but none of SNAPSHOT_FIELDS moved.
+UNTRACKED_EDIT = "Dates, goal, creatives and targeting are unchanged."
+
+
+def _friendly_date(v) -> str:
+    try:
+        t = pd.Timestamp(v)
+    except (ValueError, TypeError):
+        return str(v)
+    return f"{t:%b} {t.day}"
+
+
+def _friendly_value(key: str, v) -> str:
+    if v in (None, ""):
+        return "none"
+    if key in ("start", "end"):
+        return _friendly_date(v)
+    if key in ("status", "delivery_rate"):
+        return str(v).replace("_", " ").capitalize()
+    return str(v)
+
+
 def snapshot_changes(prev: dict | None, cur: dict | None) -> list[str]:
-    """Human-readable differences between two gam_snapshot()s of one line:
-    ["status PAUSED → DELIVERING", "end 2026-12-15 → 2026-12-31", …]. Every
+    """Plain-English differences between two gam_snapshot()s of one line:
+    ["status Paused → Delivering", "end date Dec 15 → Dec 31", …]. Every
     change is reported, helpful or not — the email says what was done and
     lets the still-open flag say whether it worked."""
     if not prev or not cur:
@@ -2141,18 +2163,43 @@ def snapshot_changes(prev: dict | None, cur: dict | None) -> list[str]:
         if a == b or (a in (None, "") and b in (None, "")):
             continue
         if key == "targeting":
-            out.append("targeting changed")
+            out.append("targeting edited")
         elif key == "goal" and isinstance(a, (int, float)) and isinstance(b, (int, float)):
             out.append(f"goal {_k(a)} → {_k(b)}")
+        elif key == "ivt_avoidance":
+            out.append(f"DV IVT avoidance turned {b}")
+        elif key == "vlp_floor":
+            if a in (None, "", "off"):
+                out.append(f"DV viewability targeting added (vlp ≥ {b})")
+            elif b in (None, "", "off"):
+                out.append("DV viewability targeting removed")
+            else:
+                out.append(f"DV viewability targeting vlp ≥ {a} → {b}")
         else:
-            out.append(f"{label} {a if a not in (None, '') else '—'} → {b if b not in (None, '') else '—'}")
+            out.append(f"{_FRIENDLY_LABEL.get(key, label)} {_friendly_value(key, a)} → {_friendly_value(key, b)}")
     if not out and prev.get("modified") != cur.get("modified") and cur.get("modified"):
-        out.append("edited (no change to the fields this email tracks)")
+        out.append(UNTRACKED_EDIT)
     return out
 
 
+_FRIENDLY_LABEL = {"start": "start date", "end": "end date", "delivery_rate": "pacing",
+                   "active_creatives": "active creatives", "sizes": "creative sizes"}
+
+
+def _person(name: str) -> str:
+    """GAM display names carry the team: "Newsweek - AdOps - Gloria Lopez" → "Gloria Lopez"."""
+    return name.rsplit(" - ", 1)[-1].strip() or name
+
+
+def _join_names(names: list[str]) -> str:
+    if len(names) > 3:
+        names = names[:2] + [f"{len(names) - 2} others"]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
 def describe_change(diffs: list[str], events: list[dict] | None, tz=None) -> str | None:
-    """One sentence for a row's "changed in GAM" note.
+    """One plain-English sentence for a row's "changed in GAM" note, e.g.
+    "Gloria Lopez edited this line in GAM on Wed at 2:10 PM: end date Dec 15 → Dec 31.".
 
     ``diffs``: snapshot_changes output (what changed). ``events``: GAM change
     log entries for the line since the last run, [{when: ISO-8601, who: name
@@ -2161,26 +2208,24 @@ def describe_change(diffs: list[str], events: list[dict] | None, tz=None) -> str
     events = [e for e in (events or []) if e.get("when")]
     who, last = [], None
     for e in sorted(events, key=lambda e: e["when"]):
-        if e.get("who") and e["who"] not in who:
-            who.append(e["who"])
+        if e.get("who") and _person(e["who"]) not in who:
+            who.append(_person(e["who"]))
         last = e["when"]
     if not diffs and not events:
         return None
-    head = "Changed in GAM"
-    if who:
-        head += " by " + ", ".join(who)
+    head = (_join_names(who) + " edited this line in GAM") if who else "Edited in GAM"
     if last:
         t = pd.Timestamp(last)
         if tz is not None:
             t = t.tz_convert(tz) if t.tzinfo else t.tz_localize("UTC").tz_convert(tz)
         hour = t.hour % 12 or 12
-        head += f" ({t:%a} {hour}:{t:%M} {'AM' if t.hour < 12 else 'PM'})"
+        head += f" on {t:%a} at {hour}:{t:%M} {'AM' if t.hour < 12 else 'PM'}"
     if not who and not last:
-        head += " since last run"
+        head += " since the last email"
     if len(events) > 1:
-        head += f", {len(events)} edits"
-    body = "; ".join(diffs) if diffs else "settings this email doesn't track"
-    return f"{head}: {body}"
+        head += f" ({len(events)} edits)"
+    real = [d for d in diffs if d != UNTRACKED_EDIT]
+    return f"{head}: " + ", ".join(real) + "." if real else f"{head}. {UNTRACKED_EDIT}"
 
 
 
