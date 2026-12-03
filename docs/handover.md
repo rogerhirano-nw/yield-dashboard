@@ -46,7 +46,7 @@ Runbooks: `docs/azure_scheduler.md` (schedules), `docs/azure_dashboard.md`
 | 3 | **Power Automate flows** (17, all owned by Roger): "Report mail as AdOps" (all seller-comms email), the apple-news copy, Teams card flows (Ivy, PepsiCo, Chumba, IO1170) | All seller emails, apple-news, health/alert emails, Teams cards | A staying colleague is added as co-owner of each flow and swaps in their own Outlook/Teams connections. Long-term: switch mail to reporting@ via Graph (#430, apple-news `GRAPH_MAILBOX`) once IT consents |
 | 4 | **Claude routines** (PepsiCo feed, IO1170 card, Social pacing feed) on Roger's claude.ai account | The two Supermetrics cards; the Direct check's Social campaigns section | New owner recreates them from their instructions (seller-comms `CLAUDE.md`, "Campaign feeds") |
 | 5 | **Supermetrics** — Roger is the only member; license ends **2026-12-15** | Supermetrics data, incl. the Direct check's social pacing (it then says "Meta/LinkedIn data only reaches …" and grades nothing) | Durable fix: pull Meta (Marketing API, system user in Newsweek's Business Manager, `ads_read`) and LinkedIn (Marketing API, Advertising API access — apply early, approval can take weeks) directly from GitHub Actions into the same `social_*` tables (`docs/digests_and_health_check.md` → *Paid social campaigns*). Until then: m.lukac (Owner) / l.eccleston (Admin) accept their invites; move billing; reconnect Meta/LinkedIn/GA4/IG/FB/TikTok with their own logins |
-| 6 | **agentmail** inbox `newsweek@agentmail.to` (DV + TTD reports arrive here) | DV attention/IVT and TTD Chumba data | Point DV and TTD report schedules at reporting@ (needs #430 + IT consent); DV/TTD schedules themselves run under Roger's users there |
+| 6 | **agentmail** inbox `newsweek@agentmail.to` (DV + TTD reports arrive here) | DV attention/IVT and TTD Chumba data | Move to reporting@newsweek.com: IT consent ✅, code ✅ (#508), switch `GRAPH_MAILBOX` off until the reports arrive there. TTD Chumba: client asked 2026-12-03. DV: add reporting@ to both schedules (they run under Roger's DV user). seller-comms `ttd_cpa_report.py` reads agentmail too and must move. Status and steps: `docs/reporting_mailbox.md` |
 | 7 | **apple-news Gmail sender** `campaign.insights.newsweek@gmail.com` (fallback sender) | apple-news fallback | Put its password + 2FA in Newsweek's vault |
 | 8 | **GAM service account** — confirm the Google Cloud project is Newsweek-owned | All GAM data | Check project ownership in GCP |
 | 9 | **Vendor API logins** (Magnite, PubMatic, OpenSincera) | Those data sources | Move to shared accounts, update repo secrets |
@@ -54,7 +54,7 @@ Runbooks: `docs/azure_scheduler.md` (schedules), `docs/azure_dashboard.md`
 | 11 | **Azure CLI deploys** — basic-auth publish profile on `adops` | Only manual deploys | Optional hardening: IT grants a deploy identity Website Contributor, switch to OIDC |
 
 ## Waiting on IT (one request covers it)
-1. Admin consent for **`yield-reporting-automation`** (Mail.Read + Mail.Send) scoped to reporting@ — moves all email off Roger's flows and agentmail.
+1. ~~Admin consent for **`yield-reporting-automation`** (Mail.Read + Mail.Send) scoped to reporting@~~ — granted 2026-11-30.
 2. Tenant-wide admin consent for **`nw-adops-yield-dashboard`** — removes the per-user consent step (iPhone sign-in fails at it).
 3. A **service principal** with rights on `nw-adops-yield-db` so GitHub jobs can open/close firewall rules per run — then the DB can stop accepting all IPs.
 

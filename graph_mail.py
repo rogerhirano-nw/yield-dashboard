@@ -155,7 +155,7 @@ def list_messages(subject_contains: str, limit: int = 30) -> list[dict]:
     attempts = [
         (f'{base}?$search={urllib.parse.quote(chr(34) + needle + chr(34))}'
          f'&$top={min(max(limit * 3, 25), 250)}&$select={_SELECT}', "search"),
-        (f"{base}?$orderby=receivedDateTime desc&$top=250&$select={_SELECT}", "newest-250"),
+        (f"{base}?$orderby=receivedDateTime%20desc&$top=250&$select={_SELECT}", "newest-250"),  # space must be encoded (urllib rejects it)
     ]
     for path, label in attempts:
         try:
@@ -170,6 +170,12 @@ def list_messages(subject_contains: str, limit: int = 30) -> list[dict]:
         if matches:
             matches.sort(key=lambda m: m["received_at"], reverse=True)
             return matches[:limit]
+        if label == "newest-250" and msgs:
+            # Nothing matched: show what the mailbox does hold, so a missing vendor
+            # recipient is obvious from the log (2026-12-03 cutover test).
+            newest = sorted(msgs, key=lambda m: m["received_at"], reverse=True)[:8]
+            logger.info("Graph newest subjects in %s: %r", mailbox(),
+                        [(m["received_at"], m["subject"][:90]) for m in newest])
     return []
 
 

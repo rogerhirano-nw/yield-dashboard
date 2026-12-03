@@ -123,3 +123,18 @@ def test_ttd_routes_through_graph(graph_env):
                       lambda content, **kw: pd.DataFrame({"date": ["2026-11-12"]}))
     df, meta = ttd_client.pull_ttd("unused", "unused", subject_needle="Chumba")
     assert len(df) == 1 and meta["message_id"] == "g1"
+
+
+def test_newest_listing_url_has_no_raw_space(monkeypatch):
+    """2026-12-03: '$orderby=receivedDateTime desc' with a raw space made urllib refuse
+    the request ('URL can't contain control characters'), so the fallback never ran."""
+    import graph_mail
+    monkeypatch.setenv("GRAPH_MAILBOX", "reporting@example.com")
+    seen = []
+    def fake(method, path, **kw):
+        seen.append(path)
+        return {"value": []}
+    monkeypatch.setattr(graph_mail, "_request", fake)
+    assert graph_mail.list_messages("Chumba") == []
+    assert len(seen) == 2 and all(" " not in p for p in seen)
+    assert "receivedDateTime%20desc" in seen[1]
