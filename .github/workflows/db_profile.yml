@@ -1,0 +1,20 @@
+name: DB profile (one-off, read-only)
+# Runs only on its own pull request; the PR is closed unmerged afterwards.
+on:
+  pull_request:
+    paths: ['scripts/db_profile.py', '.github/workflows/db_profile.yml']
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install psycopg2-binary
+      - run: python scripts/db_profile.py
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
