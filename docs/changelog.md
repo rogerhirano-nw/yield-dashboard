@@ -16,6 +16,14 @@ seller-comms `campaign_feed.yml` (`social_pacing`) from a Supermetrics routine
 — a bridge until direct Meta/LinkedIn API pulls (licence ends 2026-12-15). A
 platform whose data doesn't reach the data day isn't graded. Rules and scope:
 `docs/digests_and_health_check.md` → *Paid social campaigns*.
+
+## 2026-12-02 — TAG IVT deck: "below 1%", not "far below"
+
+With SIVT corrected, Oct–Nov display runs at 0.84%, so "far below 1%" on slides 2
+and 9 overstated it. Both now say "below 1%" / "below the 1% goal" while every
+monthly series (overall, display, video) stays under 1%; the month any one reaches
+1%, both switch to "measured against the 1% goal". `tests/test_build_tag_ivt_deck.py`.
+
 ## 2026-12-01 — TAG IVT: the two SharePoint workbooks, built from their own templates
 
 The monthly TAG run now produces `DV-GA_discrepancy_<year>.xlsx` and
