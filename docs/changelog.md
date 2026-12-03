@@ -6,6 +6,10 @@ and why" index, keyed by PR. Newest first.
 
 
 
+
+## 2026-12-03 — reporting@ cutover test: listing fix, switch left off
+First live run with `GRAPH_MAILBOX` set (#508): the Graph login worked, but `graph_mail.list_messages`'s newest-250 fallback had a raw space in `$orderby=receivedDateTime desc`, which urllib refuses, and the `$search` pass found no DV Attention, DV IVT or Chumba report in reporting@ (the vendors don't send them there yet). DV and TTD wrote 0 rows, so `GRAPH_MAILBOX` was removed again (agentmail reads as before). Fix: encode the space; when nothing matches, log the mailbox's newest subjects so a missing vendor recipient shows in the log.
+
 ## 2026-12-02 — Direct check flags paid social campaigns pacing behind
 
 The Direct check gains a **Social campaigns** section: Meta and LinkedIn
