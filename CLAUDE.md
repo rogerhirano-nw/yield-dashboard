@@ -116,6 +116,7 @@ Dashboard  https://adops.azurewebsites.net  (Entra login) │
 | Comscore CCR, IO → order | `docs/comscore_and_io_orders.md` |
 | TAG IVT monitoring report | `docs/tag_ivt_monitoring_report.md` |
 | Seller/AM email templates | `docs/seller_comms.md` |
+| Report mailbox reporting@ (Graph), replacing agentmail | `docs/reporting_mailbox.md` |
 | Every other subsystem (Confiant, sponsor logo, placement injection, Insights native, Prebid viewability, betting CPA, screenshots) | `docs/subsystems.md` |
 | The pre-2026-11-28 CLAUDE.md, in full | `docs/claude_md_archive_2026-11.md` |
 

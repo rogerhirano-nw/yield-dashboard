@@ -736,9 +736,18 @@ def main(argv: list[str]) -> int:
               (os.environ.get("HEALTH_DIGEST_TO") or DEFAULT_RECIPIENT).split(",")
               if a.strip()]
         import adops_mail
+        import graph_mail
         sent = False
         try:
-            if adops_mail.configured():
+            # reporting@newsweek.com (Graph) first, then the AdOps mail flow (adops@), then agentmail.
+            if graph_mail.enabled():
+                try:
+                    graph_mail.send_mail(to, subject, text=body)
+                    logger.info("Sent to %s via %s (Graph)", to, graph_mail.mailbox())
+                    sent = True
+                except Exception as e:  # noqa: BLE001 — fall back to the flow / agentmail
+                    logger.warning("Graph send failed (%s) — falling back", e)
+            if not sent and adops_mail.configured():
                 try:
                     adops_mail.send(to, subject, body)
                     logger.info("Sent to %s via the AdOps mail flow (from adops@)", to)
