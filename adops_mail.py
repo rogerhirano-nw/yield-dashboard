@@ -41,12 +41,15 @@ def text_to_html(text: str) -> str:
 
 
 def send(to: list[str], subject: str, text: str, timeout: int = 30,
-         html_body: str | None = None, cc: list[str] | None = None) -> None:
+         html_body: str | None = None, cc: list[str] | None = None,
+         importance: str = "Normal") -> None:
     """``html_body`` (optional) is sent as-is; otherwise ``text`` goes through
-    text_to_html."""
+    text_to_html. ``importance`` ("Low" | "Normal" | "High") is passed to the
+    flow, whose Send-email step maps it to Outlook's Importance flag."""
     url = os.environ["MAIL_WEBHOOK_URL"].strip()
     body = json.dumps({"to": list(to), "cc": list(cc or []), "subject": subject,
-                       "html": html_body if html_body is not None else text_to_html(text)}).encode()
+                       "html": html_body if html_body is not None else text_to_html(text),
+                       "importance": importance}).encode()
     # A 5xx from the flow is usually a blip (a 502 on 2026-12-01 sent one
     # digest through the agentmail fallback minutes after a clean send), so
     # retry twice before the caller falls back. 4xx is not retried.

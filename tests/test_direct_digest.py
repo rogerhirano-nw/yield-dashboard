@@ -209,11 +209,11 @@ def test_snapshot_changes_report_everything():
     b = dl.gam_snapshot(gam(status="DELIVERING", end="2026-12-31", goal=1_200_000, targeting_hash="y",
                             modified="2026-11-30 09:00"))
     ch = dl.snapshot_changes(a, b)
-    assert "status PAUSED → DELIVERING" in ch and "end 2026-12-15 → 2026-12-31" in ch
-    assert "goal 1.38M → 1.20M" in ch and "active creatives 0 → 2" in ch and "targeting changed" in ch
+    assert "status Paused → Delivering" in ch and "end date Dec 15 → Dec 31" in ch
+    assert "goal 1.38M → 1.20M" in ch and "active creatives 0 → 2" in ch and "targeting edited" in ch
     assert dl.snapshot_changes(a, a) == [] and dl.snapshot_changes(None, b) == []
     touched = dict(a, modified="2026-11-30 11:00")
-    assert dl.snapshot_changes(a, touched) == ["edited (no change to the fields this email tracks)"]
+    assert dl.snapshot_changes(a, touched) == [dl.UNTRACKED_EDIT]
     dg = dl.digest_rows(found_for(line(status="Needs creatives")), {}, changes={"1": ["goal 1M → 2M"]})
     assert dg["sections"][0][3][0]["changes"] == ["goal 1M → 2M"]
 
@@ -233,23 +233,23 @@ def test_subject_and_rendering():
                  impressions_1d=1_000, impressions_2d=1_000, impressions_3d=1_000, cpm_rate=0.0)]
     hist = {DAY - timedelta(days=1): {("2", "behind"), ("3", "no_delivery")}}
     dg = dl.digest_rows(found_for(*rows), hist, live_ids={"1", "2", "3"},
-                        changes={"2": [dl.describe_change(["end 2026-12-15 → 2026-12-31"], None)]})
+                        changes={"2": [dl.describe_change(["end date Dec 15 → Dec 31"], None)]})
     dg["fixed_changes"] = {"3": ["status PAUSED → DELIVERING"]}
-    assert dd.subject(dg, DAY) == "Direct check — 1 to fix in GAM, 1 new, 1 still open (Mon Nov 30)"
+    assert dd.subject(dg, DAY) == "🚨 Action needed: 1 to fix in GAM, 1 new, 1 still open · Direct check Mon Nov 30"
     lookup = {"3": line(line_item_id="3", display_name="Bayer — Prostate")}
     cfg = {"ae_names": {"JGentile": "J Gentile"}, "account_managers": {"JGentile": "Alex"}}
     text = dd.render_text(dg, 40, DAY, DAY + timedelta(days=1), "", cfg, lookup)
     assert "FIX IN GAM TODAY (1)" in text and "WON'T DELIVER AS PLANNED (1)" in text
     assert "[Act today · New] Jeep — Gladiator" in text and "AM Alex" in text
     assert "Day 2, still open" in text and "(no charge)" in text
-    assert "Changed in GAM since last run: end 2026-12-15 → 2026-12-31" in text
+    assert "Edited in GAM since the last email: end date Dec 15 → Dec 31." in text
     assert "FIXED SINCE LAST RUN (1)" in text and "Bayer — Prostate — status PAUSED → DELIVERING" in text
     page = dd.render_html(dg, 40, DAY, DAY + timedelta(days=1), "21809957681", cfg, lookup)
     gam_url = "https://admanager.google.com/21809957681#delivery/line_item/detail/line_item_id=1"
     assert page.count(f'href="{gam_url}"') == 1 and "GAM &rarr;" in page
     assert page.isascii()  # Outlook: every symbol as an entity
     empty = dl.digest_rows([], {})
-    assert dd.subject(empty, DAY) == "Direct check — ✅ nothing to flag (Mon Nov 30)"
+    assert dd.subject(empty, DAY) == "✅ Direct check: all clear · Mon Nov 30"
     stale = dd.render_text(dg, 40, DAY - timedelta(days=1), DAY + timedelta(days=1), "", cfg, lookup)
     assert "hasn't landed" in stale
 
@@ -282,12 +282,16 @@ def test_describe_change_names_who_and_when():
     from zoneinfo import ZoneInfo
     ev = [{"when": "2026-11-30T21:12:00Z", "who": "Jen K", "op": "UPDATE"},
           {"when": "2026-11-30T15:00:00Z", "who": "Ivy Lee", "op": "UPDATE"}]
-    txt = dl.describe_change(["end 2026-12-15 → 2026-12-31"], ev, ZoneInfo("America/New_York"))
-    assert txt == "Changed in GAM by Ivy Lee, Jen K (Mon 4:12 PM), 2 edits: end 2026-12-15 → 2026-12-31"
+    txt = dl.describe_change(["end date Dec 15 → Dec 31"], ev, ZoneInfo("America/New_York"))
+    assert txt == "Ivy Lee and Jen K edited this line in GAM on Mon at 4:12 PM (2 edits): end date Dec 15 → Dec 31."
     assert dl.describe_change([], ev[:1], ZoneInfo("America/New_York")) == \
-        "Changed in GAM by Jen K (Mon 4:12 PM): settings this email doesn't track"
-    assert dl.describe_change(["goal 1M → 2M"], None) == "Changed in GAM since last run: goal 1M → 2M"
+        "Jen K edited this line in GAM on Mon at 4:12 PM. Dates, goal, creatives and targeting are unchanged."
+    assert dl.describe_change(["goal 1M → 2M"], None) == "Edited in GAM since the last email: goal 1M → 2M."
     assert dl.describe_change([], None) is None
+    team = [{"when": "2026-12-02T19:10:00Z", "who": f"Newsweek - AdOps - {n}"} for n in ("Kael Rabelo", "Gloria Lopez")]
+    assert dl.describe_change([dl.UNTRACKED_EDIT], team * 2 + team[:1], ZoneInfo("America/New_York")) == \
+        "Kael Rabelo and Gloria Lopez edited this line in GAM on Wed at 2:10 PM (5 edits). " \
+        "Dates, goal, creatives and targeting are unchanged."
 
 
 # ── DV pre-bid targeting: ids ≠ 1 for IVT, vlp for viewability ──────────
@@ -365,7 +369,7 @@ def test_dv_targeting_changes_are_tracked():
     a = dl.gam_snapshot(gam(ivt_avoidance=False, vlp_floor=None))
     b = dl.gam_snapshot(gam(ivt_avoidance=True, vlp_floor=7))
     ch = dl.snapshot_changes(a, b)
-    assert "DV IVT avoidance (ids ≠ 1) off → on" in ch and "DV viewability targeting (vlp ≥) off → 7" in ch
+    assert "DV IVT avoidance turned on" in ch and "DV viewability targeting added (vlp ≥ 7)" in ch
 
 
 # ── paid social (Meta + LinkedIn) ────────────────────────────────────────
@@ -472,7 +476,7 @@ def test_social_section_rendering(tmp_path):
     import direct_digest as dd
     s = dd.load_social(_social_db(tmp_path, {"meta": DAY, "linkedin": DAY - timedelta(days=2)}), DAY)
     empty = dl.digest_rows([], {})
-    assert dd.subject(empty, DAY, s) == "Direct check — 1 social behind (Mon Nov 30)"
+    assert dd.subject(empty, DAY, s) == "⚠️ Please review: 1 social behind · Direct check Mon Nov 30"
     text = dd.render_text(empty, 0, DAY, DAY + timedelta(days=1), "", {}, {}, (), s)
     assert "SOCIAL CAMPAIGNS (1 of 2 behind or off)" in text
     assert "[Act today] Zoetis — 2026 Sponsored Content Campaign" in text
@@ -482,4 +486,4 @@ def test_social_section_rendering(tmp_path):
     assert page.isascii() and "Social campaigns" in page and "Behind pace" in page
     assert "Nothing to flag" not in page
     # no social tables: the email is exactly as before
-    assert dd.subject(empty, DAY, None) == "Direct check — ✅ nothing to flag (Mon Nov 30)"
+    assert dd.subject(empty, DAY, None) == "✅ Direct check: all clear · Mon Nov 30"

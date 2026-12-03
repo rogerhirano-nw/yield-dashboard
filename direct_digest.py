@@ -430,13 +430,20 @@ def _owner(row: dict, cfg: dict) -> str:
     return f"AM {am}" if am else "AM unassigned"
 
 
+def needs_action(dg: dict, social: dict | None = None) -> bool:
+    """Anything flagged at all: the email then goes out marked High importance."""
+    return bool(dg["sections"] or (social or {}).get("found"))
+
+
 def subject(dg: dict, day: date, social: dict | None = None) -> str:
+    """Leads with what to do, so it stands out in the inbox:
+    "🚨 Action needed: 1 to fix in GAM, 3 new, 6 still open, 2 social behind · Direct check Wed Dec 2"."""
     when = f"{day:%a %b} {day.day}"
     secs = {k: rows for k, _, _, rows in dg["sections"]}
     fix = len(secs.get("fix", []))
     soc = len((social or {}).get("found") or [])
-    if not dg["sections"] and not soc:
-        return f"Direct check — ✅ nothing to flag ({when})"
+    if not needs_action(dg, social):
+        return f"✅ Direct check: all clear · {when}"
     bits = [f"{fix} to fix in GAM"] if fix else []
     if dg["sections"]:
         bits.append(f"{dg['new']} new" if not dg["first_run"] else f"{dg['lines']} lines flagged")
@@ -444,7 +451,9 @@ def subject(dg: dict, day: date, social: dict | None = None) -> str:
         bits.append(f"{dg['open']} still open")
     if soc:
         bits.append(f"{soc} social behind")
-    return f"Direct check — {', '.join(bits)} ({when})"
+    critical = fix or any(r["severity"] == "critical" for _, _, _, rows in dg["sections"] for r in rows)
+    lead = "🚨 Action needed" if critical else "⚠️ Please review"
+    return f"{lead}: {', '.join(bits)} · Direct check {when}"
 
 
 SOCIAL_TITLE = "Social campaigns"
@@ -841,11 +850,12 @@ def already_sent(engine, today: date) -> bool:
         return False
 
 
-def send(to: list[str], subj: str, text: str, html_body: str, cc: list[str] | None = None) -> None:
+def send(to: list[str], subj: str, text: str, html_body: str, cc: list[str] | None = None,
+         importance: str = "Normal") -> None:
     import adops_mail
     if adops_mail.configured():
         try:
-            adops_mail.send(to, subj, text, html_body=html_body, cc=cc)
+            adops_mail.send(to, subj, text, html_body=html_body, cc=cc, importance=importance)
             log.info("Sent to %s (cc %s) via the AdOps mail flow (from adops@)", to, cc or "—")
             return
         except Exception as exc:  # noqa: BLE001 — fall back to agentmail
@@ -853,7 +863,9 @@ def send(to: list[str], subj: str, text: str, html_body: str, cc: list[str] | No
     req = urllib.request.Request(
         f"https://api.agentmail.to/v0/inboxes/{os.environ['AGENTMAIL_INBOX_ID']}/messages/send",
         data=json.dumps({"to": to, **({"cc": cc} if cc else {}), "subject": subj, "text": text,
-                         "html": html_body}).encode(),
+                         "html": html_body,
+                         **({"headers": {"Importance": "high", "X-Priority": "1"}}
+                            if importance == "High" else {})}).encode(),
         headers={"Authorization": f"Bearer {os.environ['AGENTMAIL_API_KEY']}",
                  "Content-Type": "application/json"}, method="POST")
     try:
@@ -944,7 +956,7 @@ def main(argv=None) -> int:
         log.info("Another run already sent today's digest")
         return 0
     try:
-        send(to, subj, text, body, cc)
+        send(to, subj, text, body, cc, "High" if needs_action(dg, social) else "Normal")
     except Exception:
         if not a.force:
             release(engine, today)

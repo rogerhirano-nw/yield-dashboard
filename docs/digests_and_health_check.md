@@ -141,9 +141,23 @@ sizes, a targeting fingerprint, last-modified). The next run uses them to:
 - tag each row **New** or **Day N** (runs in a row, weekends skipped);
 - list **Fixed since last run** — lines flagged last time, still running, and
   clean now — with what changed in GAM;
-- show **Changed in GAM since last run** on every row, helpful or not
-  ("end 2026-12-15 → 2026-12-31", "targeting changed"). The change is
-  reported and the row stays until the problem is actually gone.
+- show what was **edited in GAM** since the last email on every row, helpful
+  or not, in plain English ("Gloria Lopez edited this line in GAM on Wed at
+  2:10 PM: end date Dec 15 → Dec 31."; with no tracked field moved: "… (5 edits).
+  Dates, goal, creatives and targeting are unchanged."). GAM's "Newsweek -
+  AdOps - " name prefix is dropped. The change is reported and the row stays
+  until the problem is actually gone.
+
+**Subject and importance.** The subject leads with what to do —
+"🚨 Action needed: 1 to fix in GAM, 3 new, 6 still open, 2 social behind ·
+Direct check Wed Dec 2" when anything is to fix in GAM or critical, "⚠️ Please
+review: …" otherwise, "✅ Direct check: all clear · …" when nothing is flagged.
+Any flagged email is sent with **High importance**: `adops_mail.send` passes
+`"importance": "High"` to the "Report mail as AdOps" flow, whose *Send an email
+from a shared mailbox (V2)* step must map **Importance** to
+`@{coalesce(triggerBody()?['importance'], 'Normal')}` (until it does, the flag
+is ignored and mail still sends normally). The agentmail fallback sets the
+`Importance: high` / `X-Priority: 1` headers.
 
 **Who made the change** comes from GAM's change log, read through the Ad
 Manager REST API v1 (beta) `networks/{code}/changeEvents`, filtered to
@@ -151,7 +165,7 @@ Manager REST API v1 (beta) `networks/{code}/changeEvents`, filtered to
 resolved to its display name (`networks/{code}/users/{id}`). The SOAP API has no
 user attribution (`lastModifiedByApp` only names the app). The log says who
 and when but not what changed; the snapshot diff supplies that, so a row
-reads "Changed in GAM by Jen K (Mon 4:12 PM): end 2026-12-15 → 2026-12-31".
+reads "Jen K edited this line in GAM on Mon at 4:12 PM: end date Dec 15 → Dec 31."
 Gotcha (probed 2026-12-01): GAM only executes a **closed** time range —
 `changeTime >= "<t0>" AND changeTime <= "<t1>"`, whole seconds, quoted; one
 bound or fractional seconds returns `PUBLISHER_QUERY_LANGUAGE_CONTEXT_ERROR_UNEXECUTABLE`.

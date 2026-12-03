@@ -4,7 +4,15 @@ Chronological record of shipped work. Durable "how it works" detail lives in
 `CLAUDE.md` (the feature/design sections); this file is the "what changed when,
 and why" index, keyed by PR. Newest first.
 
+## 2026-12-03 — Direct check: friendlier change notes, attention subject, High importance
 
+- The per-row GAM change note reads as a sentence: "Kael Rabelo and Gloria Lopez
+  edited this line in GAM on Wed at 2:10 PM (5 edits). Dates, goal, creatives and
+  targeting are unchanged." Team prefix dropped from names; dates as "Dec 15";
+  status/pacing in sentence case; DV targeting changes as "turned on" / "added".
+- Subject leads with "🚨 Action needed" / "⚠️ Please review" / "✅ all clear".
+- Flagged emails go out with High importance (needs the flow's Importance field
+  mapped — see digests_and_health_check.md).
 
 ## 2026-12-02 — Direct check flags paid social campaigns pacing behind
 
