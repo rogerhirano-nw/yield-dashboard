@@ -153,10 +153,9 @@ sizes, a targeting fingerprint, last-modified). The next run uses them to:
 Direct check Wed Dec 2" when anything is to fix in GAM or critical, "⚠️ Please
 review: …" otherwise, "✅ Direct check: all clear · …" when nothing is flagged.
 Any flagged email is sent with **High importance**: `adops_mail.send` passes
-`"importance": "High"` to the "Report mail as AdOps" flow, whose *Send an email
-from a shared mailbox (V2)* step must map **Importance** to
-`@{coalesce(triggerBody()?['importance'], 'Normal')}` (until it does, the flag
-is ignored and mail still sends normally). The agentmail fallback sets the
+`"importance": "High"` to the "Report mail as AdOps" flow, whose *Send an email (V2)*
+step maps **Importance** to `coalesce(triggerBody()?['importance'],'Normal')`
+(set 2026-12-03; callers that omit the field send at Normal). The agentmail fallback sets the
 `Importance: high` / `X-Priority: 1` headers.
 
 **Who made the change** comes from GAM's change log, read through the Ad

@@ -11,8 +11,8 @@ and why" index, keyed by PR. Newest first.
   targeting are unchanged." Team prefix dropped from names; dates as "Dec 15";
   status/pacing in sentence case; DV targeting changes as "turned on" / "added".
 - Subject leads with "🚨 Action needed" / "⚠️ Please review" / "✅ all clear".
-- Flagged emails go out with High importance (needs the flow's Importance field
-  mapped — see digests_and_health_check.md).
+- Flagged emails go out with High importance (the flow's Importance field now
+  reads the request's `importance`).
 
 ## 2026-12-02 — Direct check flags paid social campaigns pacing behind
 
