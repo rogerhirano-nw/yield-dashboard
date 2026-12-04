@@ -67,6 +67,22 @@ def test_list_messages_falls_back_when_search_fails(graph_env):
     assert [m["id"] for m in graph_mail.list_messages("Chumba")] == ["id1"]
 
 
+def test_list_message_urls_have_no_raw_spaces(graph_env):
+    # urllib refuses a URL with a raw space ("URL can't contain control
+    # characters") — that silently killed the newest-250 fallback in prod
+    # (2026-12-04) whenever $search found no match.
+    calls = []
+
+    def fake(method, path, **kw):
+        calls.append(path)
+        return {"value": []}
+    graph_env.setattr(graph_mail, "_request", fake)
+    assert graph_mail.list_messages("Newsweek Chumba Casino") == []
+    assert len(calls) == 2
+    for url in calls:
+        assert not any(ch.isspace() for ch in url), url
+
+
 def test_send_mail_payload(graph_env):
     sent = {}
     graph_env.setattr(graph_mail, "_request",

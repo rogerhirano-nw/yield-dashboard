@@ -11,6 +11,10 @@ on:
         description: 'agentmail thread id to load the report from directly (optional)'
         required: false
         default: ''
+      mailbox:
+        description: 'read the report from this Microsoft 365 mailbox for this run only, e.g. reporting@newsweek.com (optional; empty = the GRAPH_MAILBOX secret, else agentmail)'
+        required: false
+        default: ''
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -37,7 +41,7 @@ jobs:
           AGENTMAIL_INBOX_ID: ${{ secrets.AGENTMAIL_INBOX_ID }}
           TTD_THREAD_ID:      ${{ inputs.thread_id }}
           # Microsoft 365 shared mailbox (reporting@newsweek.com). Empty = keep agentmail.
-          GRAPH_MAILBOX: ${{ secrets.GRAPH_MAILBOX }}
+          GRAPH_MAILBOX: ${{ inputs.mailbox || secrets.GRAPH_MAILBOX }}
           GRAPH_TENANT_ID: ${{ secrets.GRAPH_TENANT_ID }}
           GRAPH_CLIENT_ID: ${{ secrets.GRAPH_CLIENT_ID }}
           GRAPH_CLIENT_SECRET: ${{ secrets.GRAPH_CLIENT_SECRET }}

@@ -6,6 +6,14 @@ and why" index, keyed by PR. Newest first.
 
 
 
+## 2026-12-04 — Chumba report now also goes to reporting@; Graph fallback fix
+
+The client added reporting@newsweek.com to the Chumba daily report. A test
+run (`refresh_ttd.yml`, new per-run `mailbox` input) confirmed the Graph app
+can read reporting@. It also exposed a bug: when `$search` found no match,
+the "newest 250 messages" fallback URL held a raw space, which urllib
+rejects, so the fallback never ran. Fixed (`%20`), and pinned by a test.
+
 ## 2026-12-02 — Direct check flags paid social campaigns pacing behind
 
 The Direct check gains a **Social campaigns** section: Meta and LinkedIn
