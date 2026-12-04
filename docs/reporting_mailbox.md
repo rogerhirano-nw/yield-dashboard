@@ -64,6 +64,11 @@ keys to that `.env` to switch them.
   and "…: IVT"). Keep agentmail on them until cutover is verified.
 - **The Trade Desk** — add reporting@ to the "Newsweek Chumba Casino
   Performance report" schedule (and any future flight's report).
+  *Done 2026-12-04:* the client (VGW) added reporting@ to the Chumba daily
+  report. Test it on its own, without switching the other jobs: dispatch
+  `refresh_ttd.yml` with input `mailbox = reporting@newsweek.com`.
+  Admin consent is confirmed working: the 2026-12-04 test run read reporting@
+  over Graph.
 - Alternatively, during the overlap, forward the reports from reporting@ to
   the agentmail inbox — no vendor change needed on day one.
 

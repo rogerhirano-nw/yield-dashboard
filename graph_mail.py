@@ -155,7 +155,7 @@ def list_messages(subject_contains: str, limit: int = 30) -> list[dict]:
     attempts = [
         (f'{base}?$search={urllib.parse.quote(chr(34) + needle + chr(34))}'
          f'&$top={min(max(limit * 3, 25), 250)}&$select={_SELECT}', "search"),
-        (f"{base}?$orderby=receivedDateTime desc&$top=250&$select={_SELECT}", "newest-250"),
+        (f"{base}?$orderby=receivedDateTime%20desc&$top=250&$select={_SELECT}", "newest-250"),
     ]
     for path, label in attempts:
         try:
