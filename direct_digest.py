@@ -843,6 +843,17 @@ def already_sent(engine, today: date) -> bool:
 
 def send(to: list[str], subj: str, text: str, html_body: str, cc: list[str] | None = None) -> None:
     import adops_mail
+    import graph_mail
+    # reporting@newsweek.com (Graph, app login) first: the AdOps flow sends
+    # through a personal Outlook connection, which lost "Send as adops@" on
+    # 2026-12-04 and every email silently failed.
+    if graph_mail.enabled():
+        try:
+            graph_mail.send_mail(to, subj, html=html_body, cc=cc)
+            log.info("Sent to %s (cc %s) via %s (Graph)", to, cc or "—", graph_mail.mailbox())
+            return
+        except Exception as exc:  # noqa: BLE001 — fall back to the flow / agentmail
+            log.warning("Graph send failed (%s) — falling back to the AdOps mail flow", exc)
     if adops_mail.configured():
         try:
             adops_mail.send(to, subj, text, html_body=html_body, cc=cc)

@@ -220,8 +220,10 @@ def _recipients(addrs: str | Iterable[str] | None) -> list[dict]:
 
 def send_mail(to: str | Iterable[str], subject: str, *, html: str | None = None,
               text: str | None = None, cc: str | Iterable[str] | None = None,
-              attachments: list[tuple[str, bytes, str]] | None = None) -> None:
-    """Send from the shared mailbox. `attachments` = [(filename, bytes, mime)]."""
+              attachments: list[tuple[str, bytes, str]] | None = None,
+              importance: str | None = None) -> None:
+    """Send from the shared mailbox. `attachments` = [(filename, bytes, mime)].
+    `importance` = "high" / "normal" / "low" (Outlook's flag)."""
     if html is None and text is None:
         raise ValueError("send_mail needs html or text")
     message: dict = {
@@ -232,6 +234,8 @@ def send_mail(to: str | Iterable[str], subject: str, *, html: str | None = None,
     }
     if cc:
         message["ccRecipients"] = _recipients(cc)
+    if importance:
+        message["importance"] = importance.lower()
     if attachments:
         message["attachments"] = [{
             "@odata.type": "#microsoft.graph.fileAttachment",

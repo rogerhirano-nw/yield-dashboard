@@ -6,6 +6,14 @@ and why" index, keyed by PR. Newest first.
 
 
 
+## 2026-12-04 — Direct check sends from reporting@ (Graph) first
+
+The AdOps Power Automate mail flow lost "Send as adops@" and every report
+email failed silently. Graph sending from reporting@ is confirmed working
+(test email), so the Direct check now sends through it first and falls back
+to the flow, then agentmail. `graph_mail.send_mail` takes `importance`.
+`health_check.yml` gains a `test_mail_to` input that sends one test email.
+
 ## 2026-12-02 — Direct check flags paid social campaigns pacing behind
 
 The Direct check gains a **Social campaigns** section: Meta and LinkedIn
