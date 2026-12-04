@@ -123,3 +123,33 @@ def test_ttd_routes_through_graph(graph_env):
                       lambda content, **kw: pd.DataFrame({"date": ["2026-11-12"]}))
     df, meta = ttd_client.pull_ttd("unused", "unused", subject_needle="Chumba")
     assert len(df) == 1 and meta["message_id"] == "g1"
+
+
+def test_send_mail_importance(graph_env):
+    sent = {}
+    graph_env.setattr(graph_mail, "_request", lambda m, p, **kw: sent.update(kw["body"]) or {})
+    graph_mail.send_mail("a@x.com", "s", html="<b>x</b>", importance="High")
+    assert sent["message"]["importance"] == "high"
+
+
+def test_direct_digest_sends_via_graph_first(graph_env):
+    import adops_mail, direct_digest
+    calls = []
+    graph_env.setattr(graph_mail, "send_mail", lambda *a, **k: calls.append(("graph", a, k)))
+    graph_env.setattr(adops_mail, "configured", lambda: True)
+    graph_env.setattr(adops_mail, "send", lambda *a, **k: calls.append(("flow", a, k)))
+    direct_digest.send(["adops@newsweek.com"], "subj", "text", "<p>html</p>", cc=["am@newsweek.com"])
+    assert [c[0] for c in calls] == ["graph"]
+    assert calls[0][2]["cc"] == ["am@newsweek.com"]
+
+
+def test_direct_digest_falls_back_to_flow_when_graph_fails(graph_env):
+    import adops_mail, direct_digest
+    calls = []
+    def boom(*a, **k):
+        raise RuntimeError("403")
+    graph_env.setattr(graph_mail, "send_mail", boom)
+    graph_env.setattr(adops_mail, "configured", lambda: True)
+    graph_env.setattr(adops_mail, "send", lambda *a, **k: calls.append("flow"))
+    direct_digest.send(["adops@newsweek.com"], "subj", "text", "<p>html</p>")
+    assert calls == ["flow"]

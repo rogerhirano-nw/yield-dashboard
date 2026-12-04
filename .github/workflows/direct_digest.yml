@@ -63,6 +63,11 @@ jobs:
           DATABASE_URL:       ${{ secrets.DATABASE_URL }}
           MAIL_WEBHOOK_URL:   ${{ secrets.MAIL_WEBHOOK_URL }}  # sends as adops@ (agentmail = fallback)
           AGENTMAIL_API_KEY:  ${{ secrets.AGENTMAIL_API_KEY }}
+          # reporting@newsweek.com (Graph) — tried first; empty GRAPH_MAILBOX = skip.
+          GRAPH_MAILBOX: ${{ secrets.GRAPH_MAILBOX }}
+          GRAPH_TENANT_ID: ${{ secrets.GRAPH_TENANT_ID }}
+          GRAPH_CLIENT_ID: ${{ secrets.GRAPH_CLIENT_ID }}
+          GRAPH_CLIENT_SECRET: ${{ secrets.GRAPH_CLIENT_SECRET }}
           AGENTMAIL_INBOX_ID: ${{ secrets.AGENTMAIL_INBOX_ID }}
           GAM_NETWORK_ID:     ${{ secrets.GAM_NETWORK_ID }}
           GAM_SERVICE_ACCOUNT_JSON: ${{ secrets.GAM_SERVICE_ACCOUNT_JSON }}  # read-only: creatives + forecasts

@@ -33,6 +33,10 @@ name: Daily data health check
 on:
   workflow_dispatch:
     inputs:
+      test_mail_to:
+        description: "Only send one test email from the GRAPH_MAILBOX (reporting@) to this address, then stop"
+        required: false
+        default: ''
       dry_run:
         description: "If true, run the checks and print but don't send"
         required: false
@@ -79,7 +83,26 @@ jobs:
       # based — an hour-of-day gate here previously let GitHub cron drift
       # (6-8h observed) push every run past the cutoff, so green days
       # emailed nothing at all.
+      - name: Test email from the shared mailbox
+        if: ${{ inputs.test_mail_to != '' }}
+        run: |
+          python - <<'PYEOF'
+          import os, graph_mail
+          assert graph_mail.enabled(), "GRAPH_MAILBOX / GRAPH_* not set"
+          to = os.environ["TEST_MAIL_TO"]
+          graph_mail.send_mail([to], "Test: yield reporting mail from " + graph_mail.mailbox(),
+                               text="Test from the yield-dashboard automation (health_check.yml test_mail_to). No action needed.")
+          print("sent test to", to, "from", graph_mail.mailbox())
+          PYEOF
+        env:
+          TEST_MAIL_TO: ${{ inputs.test_mail_to }}
+          GRAPH_MAILBOX: ${{ secrets.GRAPH_MAILBOX }}
+          GRAPH_TENANT_ID: ${{ secrets.GRAPH_TENANT_ID }}
+          GRAPH_CLIENT_ID: ${{ secrets.GRAPH_CLIENT_ID }}
+          GRAPH_CLIENT_SECRET: ${{ secrets.GRAPH_CLIENT_SECRET }}
+
       - name: Run health checks
+        if: ${{ inputs.test_mail_to == '' }}
         run: |
           if [[ "${{ inputs.dry_run }}" == "true" ]]; then
             python health_check.py --dry-run

@@ -75,3 +75,13 @@ keys to that `.env` to switch them.
    reporting@newsweek.com**.
 4. After a week of green runs, remove the vendors' agentmail recipients and
    delete the `AGENTMAIL_*` secrets.
+
+
+## 2026-12-04: Direct check sends from reporting@ first
+The AdOps mail flow sends through a personal Outlook connection. On
+2026-12-04 that account lost "Send as adops@", and every email through the
+flow failed while the jobs still showed green (the flow accepts the request
+before sending). The Direct check (`direct_digest.py`) now tries Graph
+(reporting@) first, then the flow, then agentmail — the same order as the
+health check. Test sending any time: dispatch `health_check.yml` with
+`test_mail_to = <address>`; it sends one test email and runs nothing else.
