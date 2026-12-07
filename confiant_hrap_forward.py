@@ -204,7 +204,7 @@ def render_html(ssp_name: str, publisher_name: str, payload: dict) -> tuple[str,
   <tr><td style='padding:14px 24px 18px 24px;background:{_NW_BG_LIGHT};border-top:1px solid {_NW_BORDER}'>
     <p style='margin:0;font-size:12px;color:{_NW_MUTED};line-height:1.6'>
       Thanks,<br>
-      Roger Hirano<br>
+      Kael Rabelo<br>
       Yield &amp; Ad Quality, {escape(publisher_name)}
     </p>
   </td></tr>
