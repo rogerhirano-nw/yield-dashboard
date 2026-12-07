@@ -47,7 +47,7 @@ Env required:
     AGENTMAIL_API_KEY     Bearer token for agentmail.to (not needed --dry-run)
     AGENTMAIL_INBOX_ID    "newsweek@agentmail.to"   (not needed --dry-run)
 Optional:
-    HEALTH_DIGEST_TO             Default: roger.hirano@newsweek.com
+    HEALTH_DIGEST_TO             Default: k.rabelo@newsweek.com
     HEALTH_DIGEST_ONLY_FAILURES  "1"/"true" → send only failures and
                                  remediation outcomes; quiet green runs send
                                  nothing (default: send the ✅ daily too).
@@ -83,7 +83,7 @@ from sqlalchemy import text
 logger = logging.getLogger(__name__)
 
 AGENTMAIL_BASE = "https://api.agentmail.to/v0"
-DEFAULT_RECIPIENT = "roger.hirano@newsweek.com"
+DEFAULT_RECIPIENT = "k.rabelo@newsweek.com"
 
 JOIN_RATE_THRESHOLD_PCT = 90.0
 SWEEP_MAX_AGE_HOURS = 26  # daily cadence + slack for scheduler jitter

@@ -20,7 +20,7 @@ sends even if yesterday's GAM data hasn't landed, and says how old it is.
 
 Env: DATABASE_URL; MAIL_WEBHOOK_URL (adops@ flow) or AGENTMAIL_API_KEY +
 AGENTMAIL_INBOX_ID; DIRECT_DIGEST_TO / DIRECT_DIGEST_CC (comma lists; To defaults to
-Roger only).
+k.rabelo only).
 
   python direct_digest.py --dry-run      # print the email, send nothing
   python direct_digest.py --html out.html --dry-run
@@ -51,7 +51,7 @@ import dashboard_logic as dl  # noqa: E402
 
 log = logging.getLogger("direct_digest")
 ET = ZoneInfo("America/New_York")
-DEFAULT_TO = "roger.hirano@newsweek.com"
+DEFAULT_TO = "k.rabelo@newsweek.com"
 DASHBOARD_URL = os.environ.get("DASHBOARD_URL") or "https://adops.azurewebsites.net"
 # Runs at or after this ET hour are the day's last attempt: they send even if
 # yesterday's GAM data is missing (and say so).

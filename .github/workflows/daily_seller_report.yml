@@ -50,7 +50,7 @@ jobs:
           GRAPH_CLIENT_ID: ${{ secrets.GRAPH_CLIENT_ID }}
           GRAPH_CLIENT_SECRET: ${{ secrets.GRAPH_CLIENT_SECRET }}
           ADOPS_EMAIL:            ${{ secrets.ADOPS_EMAIL }}
-          DRY_RUN_TO:             ${{ secrets.DRY_RUN_TO || 'roger.hirano@newsweek.com' }}
+          DRY_RUN_TO:             ${{ secrets.DRY_RUN_TO || 'k.rabelo@newsweek.com' }}
           TEAMS_CHANNEL_EMAIL:    ${{ secrets.TEAMS_CHANNEL_EMAIL }}
           TEAMS_WEBHOOK_URL:      ${{ secrets.TEAMS_WEBHOOK_URL }}
           TEAMS_DRY_RUN_WEBHOOK:  ${{ secrets.TEAMS_DRY_RUN_WEBHOOK }}
